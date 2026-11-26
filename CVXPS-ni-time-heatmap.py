@@ -205,6 +205,38 @@ def process_file(xy_file, corr):
     plt.close(fig)
     print(f"[{name}] saved {out_png}")
 
+    # ---- y-smoothed heatmaps: average several series rows together ----
+    def smooth_y(matrix, window):
+        """Moving average along y (time/series) axis with given odd window size."""
+        if window <= 1:
+            return matrix.copy()
+        pad = window // 2
+        padded = np.pad(matrix, ((pad, pad), (0, 0)), mode="edge")
+        kernel = np.ones(window) / window
+        return np.apply_along_axis(
+            lambda col: np.convolve(col, kernel, mode="valid"), 0, padded)
+
+    H_ord = H[order]
+    t_ord = series_time[order]
+    for window in (3, 5, 9, 15):
+        h_smooth = smooth_y(H_ord, window)
+        fig, ax = plt.subplots(figsize=(10, 10))
+        im = ax.pcolormesh(centers, t_ord, np.ma.masked_invalid(h_smooth),
+                           shading="auto", cmap="viridis",
+                           norm=LogNorm(vmin=vmin, vmax=vmax))
+        cbar = fig.colorbar(im, ax=ax, pad=0.02)
+        cbar.set_label("counts/s (log)")
+        ax.set_xlabel("Binding energy (eV, Au-corrected)")
+        ax.set_ylabel("Time (min)")
+        ax.set_title(f"{name}: heatmap averaged over {window} series rows")
+        ax.invert_xaxis()
+        ax.grid(alpha=0.2)
+        fig.tight_layout()
+        out_s = os.path.join(out_dir, f"{name}_series_heatmap_smooth{window}.png")
+        save_fig(fig, out_s)
+        plt.close(fig)
+        print(f"[{name}] saved {out_s}")
+
     # ---- time-averaged spectrum over all series ----
     with np.errstate(all="ignore"):
         spec_all = np.nanmean(H, axis=0)
