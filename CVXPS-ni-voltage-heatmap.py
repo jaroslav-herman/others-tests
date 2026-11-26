@@ -4,14 +4,17 @@ Ni CV-XPS voltage heatmaps: correlate each Ni-data .xy with its EC-Lab .mpt
 folded CV potential on the y-axis instead of plain time.
 
 - 1 heatmap row per energy series (one full sweep through all binding
-  energies, grouped by scan number), y = folded Ewe: rising sweep y = V,
-  falling sweep y = 2*V_HI - V (tick labels show the actual potential).
+  energies, grouped by scan number). All CV cycles are stacked on the y-axis:
+  within a cycle the sweep is folded (rising y = V, falling y = 2*V_HI - V)
+  and each cycle is offset by one cycle span; tick labels show actual V.
 - x = Au-corrected binding energy (Au_ref_Fixed_energy_energy_corrections.csv).
 - Plus y-smoothed variants averaging 3/5/9/15 series rows.
 
 Time bases: .mpt "Acquisition started on" is local (UTC+1 h); .xy timestamps
-are already UTC. Voltage at each XPS scan is linearly interpolated from the
-CV at the scan's absolute UTC time.
+are already UTC. The EC and XPS computers have different clocks, so a
+TIME_OFFSET_SECONDS = 64 s offset (EC ahead of XPS) is applied. Voltage and
+cycle number at each XPS scan are linearly interpolated from the CV at the
+scan's absolute UTC time.
 
 Usage: python CVXPS-ni-voltage-heatmap.py [xy_file ...]
        (defaults to the four .xy files in the CVXPS "Ni data" folder)
@@ -57,6 +60,9 @@ DEFAULT_FILES = ni_mod.DEFAULT_FILES
 MPT_DIR = os.path.join(NI_DIR, "MEA4_Ni - renamed")
 UTC = timezone.utc
 UTC_OFFSET_HOURS = 1.0
+# EC and XPS computers run on different clocks: EC computer is 64 s ahead
+TIME_OFFSET_SECONDS = 64.0
+corr_mod.TIME_OFFSET_SECONDS = TIME_OFFSET_SECONDS
 V_BIN = 0.025  # V, fixed y-bin width
 
 
@@ -96,14 +102,16 @@ def process_file(xy_file, corr):
     mpt_file = mpt_for_xy(xy_file)
     print(f"[{name}] .mpt: {os.path.basename(mpt_file)}")
 
-    # --- CV voltage on absolute UTC time ---
+    # --- CV voltage + cycle number on absolute UTC time ---
     start_local, start_epoch, cv_rows = parse_mpt(mpt_file)
     cv_t = [r["abs_epoch"] for r in cv_rows]
     cv_ewe = [r["Ewe_V"] for r in cv_rows]
+    cv_cyc = [r["cycle"] for r in cv_rows]
     v_lo = float(np.floor(min(cv_ewe) * 10) / 10)
     v_hi = float(np.ceil(max(cv_ewe) * 10) / 10)
-    print(f"[{name}] CV: {len(cv_rows)} rows, Ewe {min(cv_ewe):.3f}..{max(cv_ewe):.3f} V "
-          f"-> V_LO={v_lo:g}, V_HI={v_hi:g}")
+    print(f"[{name}] CV: {len(cv_rows)} rows, Ewe {min(cv_ewe):.3f}..{max(cv_ewe):.3f} V, "
+          f"cycles {min(cv_cyc):g}..{max(cv_cyc):g} -> V_LO={v_lo:g}, V_HI={v_hi:g}, "
+          f"offset {TIME_OFFSET_SECONDS:g} s")
 
     # --- XPS scan rows ---
     print(f"[{name}] parsing {os.path.getsize(xy_file)/1e6:.0f} MB ...")
@@ -116,22 +124,26 @@ def process_file(xy_file, corr):
             last_t = r["time"]
     rows.sort(key=lambda r: r["time"])
 
-    # voltage at each scan row (UTC epoch), interpolated from CV
+    # voltage + cycle at each scan row (UTC epoch), interpolated from CV
     for r in rows:
         r["epoch"] = r["time"].replace(tzinfo=UTC).timestamp()
         r["V"] = interpolate(r["epoch"], cv_t, cv_ewe)
+        r["cyc"] = interpolate(r["epoch"], cv_t, cv_cyc)
 
     # --- group into energy series (1 series = 1 sweep of all BEs) ---
     series_ids = sorted({r["scan"] for r in rows})
     sid_pos = {s: k for k, s in enumerate(series_ids)}
     n_series = len(series_ids)
     series_V = np.zeros(n_series)
+    series_C = np.zeros(n_series)
     series_n = np.zeros(n_series)
     for r in rows:
         k = sid_pos[r["scan"]]
         series_V[k] += r["V"]
+        series_C[k] += r["cyc"]
         series_n[k] += 1
     series_V /= np.maximum(series_n, 1)
+    series_C /= np.maximum(series_n, 1)
     # keep series in time order (rows already sorted by time)
     t0 = rows[0]["time"]
     series_time = np.zeros(n_series)
@@ -141,9 +153,12 @@ def process_file(xy_file, corr):
     order = np.argsort(series_time, kind="stable")
     series_ids = [series_ids[k] for k in order]
     series_V = series_V[order]
+    series_C = series_C[order]
     series_time = series_time[order]
 
-    # folded y: rising sweep y=V, falling y=2*V_HI - V
+    # folded within-cycle y (rising y=V, falling y=2*V_HI-V), then stack ALL CV
+    # cycles on the y-axis: y = (cycle-1)*cycle_span + y_folded
+    cycle_span = 2 * (v_hi - v_lo)
     direction = np.zeros(n_series)
     dir_now = 1.0
     for k in range(n_series):
@@ -153,6 +168,8 @@ def process_file(xy_file, corr):
                 dir_now = 1.0 if dv > 0 else -1.0
         direction[k] = dir_now
     y_folded = np.where(direction > 0, series_V, 2 * v_hi - series_V)
+    y_all = (series_C - 1.0) * cycle_span + (y_folded - v_lo)
+    y_max = (max(cv_cyc) - 1.0) * cycle_span + (2 * v_hi - v_lo - v_lo)
 
     # --- corrected BE grid + series heatmap in (folded y, BE) ---
     corr_arr = np.array([corr.get(ch, 0.0) for ch in channels])
@@ -169,10 +186,10 @@ def process_file(xy_file, corr):
     n_bins = len(centers)
     bin_e = np.clip(((be_corr - be_min) / BE_BIN).astype(int), 0, n_bins - 1)
 
-    y_edges = np.arange(v_lo, 2 * v_hi - v_lo + V_BIN, V_BIN)
+    y_edges = np.arange(0.0, y_max + V_BIN, V_BIN)
     y_centers = 0.5 * (y_edges[:-1] + y_edges[1:])
     n_y = len(y_centers)
-    bin_y = np.clip(((y_folded - v_lo) / V_BIN).astype(int), 0, n_y - 1)
+    bin_y = np.clip((y_all / V_BIN).astype(int), 0, n_y - 1)
 
     H = np.zeros((n_y, n_bins))
     Hn = np.zeros((n_y, n_bins))
@@ -202,11 +219,15 @@ def process_file(xy_file, corr):
         ax.set_xlabel("Binding energy (eV, Au-corrected)")
         ax.set_ylabel("Ewe (V)")
         ax.set_title(title)
-        ax.set_ylim(v_lo, 2 * v_hi - v_lo)
-        ticks = np.arange(v_lo, 2 * v_hi - v_lo + 1e-9, 0.2)
+        ax.set_ylim(0.0, y_max)
+        ticks = np.arange(0.0, y_max + 1e-9, 0.2)
         ax.set_yticks(ticks)
-        ax.set_yticklabels([f"{v:.1f}" if v <= v_hi + 1e-9 else f"{2 * v_hi - v:.1f}"
-                            for v in ticks])
+        # tick labels show the actual potential within the current CV cycle
+        labels = []
+        for t in ticks:
+            yp = v_lo + (t % cycle_span)
+            labels.append(f"{yp:.1f}" if yp <= v_hi + 1e-9 else f"{2 * v_hi - yp:.1f}")
+        ax.set_yticklabels(labels)
         ax.invert_xaxis()
         ax.grid(alpha=0.2)
         fig.tight_layout()
@@ -214,9 +235,10 @@ def process_file(xy_file, corr):
         plt.close(fig)
         print(f"[{name}] saved {out_png}")
 
-    out_png = os.path.join(out_dir, f"{name}_voltage_heatmap.png")
+    out_png = os.path.join(out_dir, f"{name}_allcycles_heatmap.png")
     plot_heat(y_centers, H, out_png,
-              f"{name}: Au-corrected counts/s vs folded potential (1 row per energy series)")
+              f"{name}: Au-corrected counts/s vs potential, all CV cycles stacked "
+              f"(1 row per energy series, {TIME_OFFSET_SECONDS:g}s offset)")
 
     # y-smoothed variants (average several series rows)
     def smooth_y(matrix, window):
@@ -246,20 +268,20 @@ def process_file(xy_file, corr):
             Hvn[yb] += 1
             Hv[yb] += np.where(np.isnan(Hsm[k]), 0.0, Hsm[k])
         Hv = np.where(Hvn > 0, Hv / np.maximum(Hvn, 1), np.nan)
-        out_s = os.path.join(out_dir, f"{name}_voltage_heatmap_smooth{window}.png")
+        out_s = os.path.join(out_dir, f"{name}_allcycles_heatmap_smooth{window}.png")
         plot_heat(y_centers, Hv, out_s,
-                  f"{name}: voltage heatmap averaged over {window} series rows")
+                  f"{name}: all-cycles heatmap averaged over {window} series rows")
 
-    # CSV: series table (series, time_min, voltage, folded_y) + heatmap matrix
-    out_csv = os.path.join(out_dir, f"{name}_voltage_heatmap.csv")
+    # CSV: series table (series, time_min, Ewe_V, cycle, y_all) + spectrum per series
+    out_csv = os.path.join(out_dir, f"{name}_allcycles_heatmap.csv")
     import csv as _csv
     with open(out_csv, "w", newline="") as f:
         w = _csv.writer(f)
-        w.writerow(["series", "time_min", "Ewe_V", "folded_y_V"] +
+        w.writerow(["series", "time_min", "Ewe_V", "cycle", "y_all_V"] +
                    [f"{c:.3f}" for c in centers])
         for k in range(n_series):
             w.writerow([series_ids[k], f"{series_time[k]:.4f}", f"{series_V[k]:.4f}",
-                        f"{y_folded[k]:.4f}"] +
+                        f"{series_C[k]:.4f}", f"{y_all[k]:.4f}"] +
                        [f"{v:.4f}" if not np.isnan(v) else "" for v in Hs[k]])
     print(f"[{name}] saved {out_csv}")
 
