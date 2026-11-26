@@ -107,8 +107,10 @@ def process_file(xy_file, corr):
     cv_t = [r["abs_epoch"] for r in cv_rows]
     cv_ewe = [r["Ewe_V"] for r in cv_rows]
     cv_cyc = [r["cycle"] for r in cv_rows]
-    v_lo = float(np.floor(min(cv_ewe) * 10) / 10)
-    v_hi = float(np.ceil(max(cv_ewe) * 10) / 10)
+    # use the actual CV vertex potentials (rounded to 0.05 V) so the folded
+    # y-axis has no empty margins beyond the swept range
+    v_lo = float(np.round(min(cv_ewe) / 0.05) * 0.05)
+    v_hi = float(np.round(max(cv_ewe) / 0.05) * 0.05)
     print(f"[{name}] CV: {len(cv_rows)} rows, Ewe {min(cv_ewe):.3f}..{max(cv_ewe):.3f} V, "
           f"cycles {min(cv_cyc):g}..{max(cv_cyc):g} -> V_LO={v_lo:g}, V_HI={v_hi:g}, "
           f"offset {TIME_OFFSET_SECONDS:g} s")
