@@ -1,0 +1,100 @@
+# Script registry — others-tests
+
+Auto-maintained list of Python scripts in this repo: what each script does,
+what data it reads, and what files it produces. Mirrored to the Google Drive
+spreadsheet `script_registry_others-tests` (one sheet per repo; index in `script_registry`).
+
+| Script | Description | Input data | Produced files | Last updated |
+|---|---|---|---|---|
+| ./CV interruption.py | CV interruption | see script | see script | 2026-11-27 |
+| ./CVEIS jumps.py | CVEIS jumps | see script | see script | 2026-11-27 |
+| ./CVEIS.py | CVEIS | see script | see script | 2026-11-27 |
+| ./CVXPS-2.py | Read all exported per-binding-energy region files (regions/*.dat), | see script | see script | 2026-11-27 |
+| ./CVXPS-Ir4f-custom-cuts.py | Generate custom voltage cuts for Ir 4f with specific energy ranges: | see script | see script | 2026-11-27 |
+| ./CVXPS-Ru-voltage-cuts.py | Extract voltage cuts from the corrected Ru 3d heatmap: for several binding | see script | see script | 2026-11-27 |
+| ./CVXPS-apply-correction-ir.py | Apply Au-derived energy correction to Ir 4f CV-XPS, with folded voltage axis | see script | see script | 2026-11-27 |
+| ./CVXPS-average-spectrum.py | Plot an XPS spectrum from a SpecsLab Prodigy fixed-energy .xy series. | see script | see script | 2026-11-27 |
+| ./CVXPS-ca-time-correlate.py | Correlate EC-Lab CA+OCV exports (.mpt) with a SpecsLab Prodigy fixed-energy | see script | see script | 2026-11-27 |
+| ./CVXPS-ca-time-cuts.py | Extract time cuts from the corrected O 1s time-resolved heatmap: for several | see script | see script | 2026-11-27 |
+| ./CVXPS-ca-time-heatmap.py | Time-resolved heatmap of O 1s XPS during repeated CA(2.2V, 30s)/OCV(30s) cycles. | see script | see script | 2026-11-27 |
+| ./CVXPS-channel-spectra.py | Plot voltage-averaged XPS spectra for all individual channels in one graph. | see script | see script | 2026-11-27 |
+| ./CVXPS-compare-corrected-vs-standard.py | Compare the corrected averaged channel spectrum with the standard-mode reference. | see script | see script | 2026-11-27 |
+| ./CVXPS-correlate-channel.py | Correlate an EC-Lab CV export (.mpt) with a SpecsLab Prodigy fixed-energy | see script | see script | 2026-11-27 |
+| ./CVXPS-correlate.py | Correlate an EC-Lab CV export (.mpt) with a SpecsLab Prodigy fixed-energy | see script | see script | 2026-11-27 |
+| ./CVXPS-export.py | Parse a SpecsLab Prodigy XY export (fixed-energy XPS series), | see script | see script | 2026-11-27 |
+| ./CVXPS-heatmap-channel.py | Heatmap of correlated CV+XPS data (e.g. 12_CV_XPS_correlated.csv, produced by | see script | see script | 2026-11-27 |
+| ./CVXPS-heatmap-correlated.py | Heatmap of correlated CV+XPS data (e.g. 12_CV_XPS_correlated.csv, produced by | see script | see script | 2026-11-27 |
+| ./CVXPS-heatmap-uncorrected.py | Generate uncorrected heatmap from correlated CV-XPS data. | see script | see script | 2026-11-27 |
+| ./CVXPS-ir-voltage-cuts.py | Extract voltage cuts from the corrected Ir 4f heatmap: for several binding | see script | see script | 2026-11-27 |
+| ./CVXPS-ni-time-heatmap.py | Ni CV-XPS time heatmap from FixedEnergies channel-split .xy files (no EC correlation). | see script | see script | 2026-11-27 |
+| ./CVXPS-ni-voltage-heatmap.py | Ni CV-XPS voltage heatmaps: correlate each Ni-data .xy with its EC-Lab .mpt | see script | see script | 2026-11-27 |
+| ./CVXPS-voltage-cuts.py | Extract voltage cuts from corrected CV-XPS heatmap: for several binding | see script | see script | 2026-11-27 |
+| ./CVXPS-xy-channel-average.py | Average corrected channel spectra after cutting low-amplitude channels. | see script | see script | 2026-11-27 |
+| ./CVXPS-xy-channel-correct.py | Correct per-channel XPS spectra using linear fits of fitted peak positions. | see script | see script | 2026-11-27 |
+| ./CVXPS-xy-channel-gaussfit.py | Fit each channel's time-averaged XPS spectrum with two Gaussians (Au 4f 7/2 + 5/2). | see script | see script | 2026-11-27 |
+| ./CVXPS-xy-channel-spectra.py | Plot time-averaged XPS spectra for all individual channels from a raw .xy file, | see script | see script | 2026-11-27 |
+| ./CVXPS-xy-find-correction-xcorr.py | Find the per-channel energy correction for a FixedEnergies .xy file using | see script | see script | 2026-11-27 |
+| ./CVXPS-xy-find-correction.py | Find the energy correction function for a FixedEnergies .xy file with channel-split | see script | see script | 2026-11-27 |
+| ./H2_procedure.py | H2_procedure | see script | see script | 2026-11-27 |
+| ./PEIS_spectrum_example.py | Created on Thu Mar 27 23:51:43 2025 | see script | see script | 2026-11-27 |
+| ./TR-GEIS with O2.py | TR-GEIS with O2 | see script | see script | 2026-11-27 |
+| ./analyze_cv_470_40C.py | Plot the 40 C CV files for techniques 05 and 11. | see script | see script | 2026-11-27 |
+| ./analyze_cv_first_cycle_470.py | Compare the first CV cycle for techniques 05 and 11 at 1.6/1.8/2.0 V. | see script | see script | 2026-11-27 |
+| ./analyze_cv_loop_cycles_470.py | Compare loop-boundary CV cycles (1, 7, 13, ...) for sample 470. | see script | see script | 2026-11-27 |
+| ./analyze_cv_loop_cycles_470_different cycle number.py | Compare loop-boundary CV cycles (1, 7, 13, ...) for sample 470. | see script | see script | 2026-11-27 |
+| ./analyze_eis_parameters_462_465_466.py | Compare EIS fit parameters for samples 462, 465, and 466. | see script | see script | 2026-11-27 |
+| ./bayes_drt2_test.py | bayes_drt2_test | see script | see script | 2026-11-27 |
+| ./calculate_cdl_470_scan_rates.py | Calculate double-layer capacitance from the 470 scan-rate CV batches. | see script | see script | 2026-11-27 |
+| ./compare_cv_470_05_11.py | Compare the CVs measured as techniques 05 and 11 for sample 470. | see script | see script | 2026-11-27 |
+| ./compare_cv_470_40C_80C.py | Compare sample 470 CVs measured at 40 C and 80 C. | see script | see script | 2026-11-27 |
+| ./compare_day5_second_iv_453_455_457.py | Compare the second Day 5 IV curve for samples 453, 455, and 457. | see script | see script | 2026-11-27 |
+| ./compare_performance_evolution_453_455_457.py | Compare current evolution at selected cell voltages for samples 453, 455, 457. | see script | see script | 2026-11-27 |
+| ./compare_performance_evolution_464_463_424.py | Compare performance evolution of samples 464, 463, and 424 in 2026/AEM. | see script | see script | 2026-11-27 |
+| ./compare_performance_evolution_etching_series.py | Compare performance evolution for every sample in the 2026 ``etching series`` project. | see script | see script | 2026-11-27 |
+| ./compare_performance_evolution_ti_overlayer_scale_up.py | Compare performance evolution for the 2026 Ti overlayer scale-up series. | see script | see script | 2026-11-27 |
+| ./current steps simple.py | current steps simple | see script | see script | 2026-11-27 |
+| ./etching series.py | etching series | see script | see script | 2026-11-27 |
+| ./export_mpr_columns_to_mpt.py | Export selected columns from Bio-Logic FTacV MPR files as MPT files. | see script | see script | 2026-11-27 |
+| ./ftp_server.py | FTPS client for octavo.troja.mff.cuni.cz | see script | see script | 2026-11-27 |
+| ./ftps test.py | ftps test | see script | see script | 2026-11-27 |
+| ./galvani library test.py | galvani library test | see script | see script | 2026-11-27 |
+| ./galvani mpr loading test.py | galvani mpr loading test | see script | see script | 2026-11-27 |
+| ./main.py | main | see script | see script | 2026-11-27 |
+| ./measurement_paths.py | Portable paths for the shared PEM-WE measurement folders. | see script | see script | 2026-11-27 |
+| ./plot_boundary_channels.py | Generate correlation CSVs and heatmaps for channels at the boundaries of 48-96 range. | see script | see script | 2026-11-27 |
+| ./plot_channels_excluding_48_96.py | Generate correlation CSVs and heatmaps for ALL channels EXCEPT those in range 48-96. | see script | see script | 2026-11-27 |
+| ./plot_channels_just_outside_48_96.py | Generate correlation CSVs and heatmaps for channels just outside the 48-96 range. | see script | see script | 2026-11-27 |
+| ./plot_cv_current_vs_pressure.py | Plot CV current at 2.0 V against the pressure encoded in each filename. | see script | see script | 2026-11-27 |
+| ./plot_eis_fit_1_over_r2_vs_current_457_467.py | Plot EIS 1/R2 versus current and fitted y-intercept versus Time. | see script | see script | 2026-11-27 |
+| ./prepare_dataset_preview.py | Create a reviewable filename/order preview for the electrochemical dataset. | see script | see script | 2026-11-27 |
+| ./racek.py | racek | see script | see script | 2026-11-27 |
+| ./run_procedure.py | Run all generated FTACV settings through EC-Lab OLE-COM. | see script | see script | 2026-11-27 |
+| ./scan_2026_pemwe_cv.py | Find and plot CV measurements from all 2026 PEM-WE samples. | see script | see script | 2026-11-27 |
+| ./show_455_iv_curves.py | Plot IV-curve time evolution for sample 455. | see script | see script | 2026-11-27 |
+| ./trgeis spectra calculation.py | trgeis spectra calculation | see script | see script | 2026-11-27 |
+| AEMs/scripts/AEA performance.py | AEA performance | see script | see script | 2026-11-27 |
+| AEMs/scripts/c1_linear_fit_analysis.py | C1 Linear Fit Analysis for EIS Data | see script | see script | 2026-11-27 |
+| AEMs/scripts/c2_r2_c3_r3_linear_fit_analysis.py | Linear fit analysis for C2, R2, C3, R3 parameters vs current. | see script | see script | 2026-11-27 |
+| AEMs/scripts/c2_vs_current_all_samples.py | Plot C2 dependence on current for all 3 samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/c3_r3_vs_current_all_samples.py | Plot C3 and R3 dependence on current for all 3 samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_all_samples.py | Compare all AEM EIS samples: 474, 486, 491, 499, 505, 516 | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_all_samples_just_R0.py | Compare ohmic resistance (R0) evolution for AEM Substrate Series samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_current_evolution.py | Compare current time evolution for AEM Substrate Series samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_r1_evolution_aem_substrate copy.py | Compare R1 Time evolution at specific currents for AEM Substrate Series samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_r1_evolution_aem_substrate.py | Compare R1 Time evolution at specific currents for AEM Substrate Series samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_rtotal_evolution_aem_substrate.py | Compare total resistance (R0+R1+R2+R3, +R4 where fitted) Time evolution | see script | see script | 2026-11-27 |
+| AEMs/scripts/compare_tafel_aem_substrate.py | Compare Tafel slope Time evolution for AEM Substrate Series samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/eis_parameters.py | eis_parameters | see script | see script | 2026-11-27 |
+| AEMs/scripts/generate_polarization_graphs.py | Generate polarization curves and current evolution graphs for AEM samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/plain_etched_PTL.py | plain_etched_PTL | see script | see script | 2026-11-27 |
+| AEMs/scripts/plot_all_resistances copy.py | Plot all resistances and time constants vs Current and Cell Voltage for a single sample. | see script | see script | 2026-11-27 |
+| AEMs/scripts/plot_all_resistances.py | Plot all resistances (R0, R1, R2, R3) vs Current and vs Cell Voltage for a single sample. | see script | see script | 2026-11-27 |
+| AEMs/scripts/plot_r1_at_current.py | Interpolate R1 with respect to I_mA and plot Time evolution of R1 at specific currents. | see script | see script | 2026-11-27 |
+| AEMs/scripts/plot_r_tau_vs_ecell_all_samples.py | Single-plot R0 / tau1-4 / R0-4 vs Ecell split by Time for all AEM-WE eisyFIT exports; titles use sample number + name from electrolyzer_samples sheet | AEM-WE\*_fit_export.csv | AEM-WE\<sample>_R0_vs_Ecell_by_Time.png, <sample>_tau_vs_Ecell_by_Time.png, <sample>_R_vs_Ecell_by_Time.png (24 samples x 3) | 2026-11-27 |
+| AEMs/scripts/process_eis_data.py | EIS Data Processing Script for AEMs | see script | see script | 2026-11-27 |
+| AEMs/scripts/r0_linear_fit_analysis.py | R0 (Ohmic Resistance) Linear Fit Analysis | see script | see script | 2026-11-27 |
+| AEMs/scripts/r0_r3_tradeoff_analysis.py | R0/R3 trade-off analysis for the AEM Substrate Series (474, 499, 505). | see script | see script | 2026-11-27 |
+| AEMs/scripts/r2_vs_current_all_samples.py | Plot R2 dependence on current for all 3 samples. | see script | see script | 2026-11-27 |
+| AEMs/scripts/resistances_vs_voltage_current.py | Plot all resistances (R0, R1, R2, R3) as a function of: | see script | see script | 2026-11-27 |
+| AEMs/scripts/tafel_analysis_499.py | Tafel Analysis for Sample 499 - OER from R1 | see script | see script | 2026-11-27 |
+| AEMs/scripts/tafel_analysis_all_samples.py | Reusable Tafel Analysis for All EIS Samples | see script | see script | 2026-11-27 |
