@@ -63,8 +63,15 @@ def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode,
     mode='series': each series gets its own color gradient over Time
                    (graphs 2 and 3).
     """
-    df = df.dropna(subset=["Ecell_V", "Time"]).copy()
-    times = sorted(df["Time"].unique())
+    # 'Time' (capital T) is the time-evolution index; fall back to the
+    # per-measurement timestamp 'time/s' when 'Time' is absent (e.g. 535),
+    # or to a single group when neither exists.
+    time_col = "Time" if "Time" in df.columns else ("time/s" if "time/s" in df.columns else None)
+    if time_col is None:
+        df["Time"] = 1
+        time_col = "Time"
+    df = df.dropna(subset=["Ecell_V", time_col]).copy()
+    times = sorted(df[time_col].unique())
     tnorm = Normalize(vmin=times[0], vmax=times[-1])
 
     fig, ax = plt.subplots(figsize=(11, 7.5))
@@ -73,7 +80,7 @@ def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode,
         col = y_cols[0]
         cmap = plt.cm.rainbow  # 0 -> violet, 1 -> red
         for t in times:
-            g = df[df["Time"] == t].sort_values("Ecell_V")
+            g = df[df[time_col] == t].sort_values("Ecell_V")
             g = g.dropna(subset=[col])
             g = g[np.isfinite(g[col]) & (g[col] > 0)]
             if len(g):
@@ -81,7 +88,7 @@ def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode,
                         alpha=0.85, color=cmap(tnorm(t)))
         sm = ScalarMappable(cmap=cmap, norm=tnorm)
         cbar = fig.colorbar(sm, ax=ax, pad=0.02)
-        cbar.set_label("Time")
+        cbar.set_label(time_col)
     else:
         n = len(y_cols)
         for si, col in enumerate(y_cols):
@@ -94,7 +101,7 @@ def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode,
                 idx = si - 1 if y_cols[0] == "R0" else si
                 lo, hi = series_segment(idx, n - 1 if y_cols[0] == "R0" else n)
             for t in times:
-                g = df[df["Time"] == t].sort_values("Ecell_V")
+                g = df[df[time_col] == t].sort_values("Ecell_V")
                 gg = g.dropna(subset=[col])
                 gg = gg[np.isfinite(gg[col]) & (gg[col] > 0)]
                 if len(gg):
