@@ -3,11 +3,13 @@
 For every eisyFIT export CSV (*_fit_export.csv) in the AEM-WE folder, produce
 three single-plot graphs per sample (all curves in ONE axes):
 
-  1. R0 vs Ecell, split by Time  -> one curve per Time, rainbow-colored by
-     Time (violet = earliest ... red = latest) with a colorbar
-  2. tau1..tau4 vs Ecell, split by Time -> all taus in one rainbow colormap
-     (tau1 = violet ... tau4 = red); Time encoded by cycling line style
-  3. R0..R4 vs Ecell, split by Time -> same rainbow pattern as the taus
+  1. R0 vs Ecell, split by Time  -> one curve per Time on a LINEAR y scale,
+     rainbow-colored by Time (violet = earliest ... red = latest), colorbar
+  2. tau1..tau4 vs Ecell, split by Time -> each tau gets its own color
+     gradient over Time: tau1 red->orange, tau2 orange->green,
+     tau3 green->blue, tau4 blue->purple
+  3. R0..R4 vs Ecell, split by Time -> R0 in shades of black (black->gray),
+     R1..R4 use the same gradients as tau1..tau4
 
 Graphs are saved directly into the AEM-WE data folder.
 
@@ -38,33 +40,37 @@ TAU_COLS = ["tau1", "tau2", "tau3", "tau4"]
 R_COLS = ["R0", "R1", "R2", "R3", "R4"]
 
 PLOT_DPI = 150
-LINESTYLES = ["-", "--", "-.", ":"]
 
 
 # ============================================================================
 # HELPERS
 # ============================================================================
 
-def rainbow_violet_to_red(n):
-    """n colors from violet (index 0) to red (index n-1) on the rainbow map."""
-    return plt.cm.rainbow(np.linspace(0.0, 1.0, n))
+def series_segment(i, n):
+    """Rainbow segment [start, end] for series i of n.
+
+    rainbow(1)=red ... rainbow(0)=violet, so series 0 gets red->orange,
+    the last series gets blue->violet.
+    """
+    return 1.0 - (i + 1) / n, 1.0 - i / n  # (low, high) in rainbow coords
 
 
-def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode):
+def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode,
+                     log_y=True):
     """One axes, all curves together.
 
     mode='time'  : color encodes Time (graph 1, single y col), colorbar shown.
-    mode='series': color encodes y_cols index violet->red, line style cycles
-                   per Time (graphs 2 and 3).
+    mode='series': each series gets its own color gradient over Time
+                   (graphs 2 and 3).
     """
     df = df.dropna(subset=["Ecell_V", "Time"]).copy()
     times = sorted(df["Time"].unique())
+    tnorm = Normalize(vmin=times[0], vmax=times[-1])
 
     fig, ax = plt.subplots(figsize=(11, 7.5))
 
     if mode == "time":
         col = y_cols[0]
-        norm = Normalize(vmin=times[0], vmax=times[-1])
         cmap = plt.cm.rainbow  # 0 -> violet, 1 -> red
         for t in times:
             g = df[df["Time"] == t].sort_values("Ecell_V")
@@ -72,31 +78,49 @@ def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode):
             g = g[np.isfinite(g[col]) & (g[col] > 0)]
             if len(g):
                 ax.plot(g["Ecell_V"], g[col], "-o", markersize=3, linewidth=1.2,
-                        alpha=0.85, color=cmap(norm(t)))
-        sm = ScalarMappable(cmap=cmap, norm=norm)
+                        alpha=0.85, color=cmap(tnorm(t)))
+        sm = ScalarMappable(cmap=cmap, norm=tnorm)
         cbar = fig.colorbar(sm, ax=ax, pad=0.02)
         cbar.set_label("Time")
     else:
-        series_colors = rainbow_violet_to_red(len(y_cols))
-        for ti, t in enumerate(times):
-            g = df[df["Time"] == t].sort_values("Ecell_V")
-            ls = LINESTYLES[ti % len(LINESTYLES)]
-            for col, c in zip(y_cols, series_colors):
+        n = len(y_cols)
+        for si, col in enumerate(y_cols):
+            # R0 (first series of the R graph) -> shades of black
+            if col == "R0" and n > 1:
+                cmap, lo, hi = plt.cm.gray, 0.0, 0.65
+            else:
+                cmap = plt.cm.rainbow
+                # R1..R4 reuse the tau1..tau4 gradients (skip R0 slot)
+                idx = si - 1 if y_cols[0] == "R0" else si
+                lo, hi = series_segment(idx, n - 1 if y_cols[0] == "R0" else n)
+            for t in times:
+                g = df[df["Time"] == t].sort_values("Ecell_V")
                 gg = g.dropna(subset=[col])
                 gg = gg[np.isfinite(gg[col]) & (gg[col] > 0)]
                 if len(gg):
-                    ax.plot(gg["Ecell_V"], gg[col], ls, marker="o", markersize=3,
-                            linewidth=1.1, alpha=0.85, color=c)
-        handles = [Line2D([0], [0], color=c, marker="o", label=col)
-                   for col, c in zip(y_cols, series_colors)]
+                    frac = tnorm(t)
+                    ax.plot(gg["Ecell_V"], gg[col], "-o", markersize=3,
+                            linewidth=1.1, alpha=0.9,
+                            color=cmap(lo + (hi - lo) * frac))
+        # legend: one entry per series, colored at the segment midpoint
+        handles = []
+        for si, col in enumerate(y_cols):
+            if col == "R0" and n > 1:
+                c = plt.cm.gray(0.32)
+            else:
+                cmap = plt.cm.rainbow
+                idx = si - 1 if y_cols[0] == "R0" else si
+                lo, hi = series_segment(idx, n - 1 if y_cols[0] == "R0" else n)
+                c = cmap(0.5 * (lo + hi))
+            handles.append(Line2D([0], [0], color=c, marker="o", label=col))
         ax.legend(handles=handles, fontsize=9, loc="best", title="series")
-        ax.set_title(ax.get_title())  # no-op, keep title below
         ax.text(0.99, 0.01,
-                "line style cycles - -- -. : with increasing Time",
+                "shade within each series encodes Time (start -> end of gradient)",
                 transform=ax.transAxes, ha="right", va="bottom", fontsize=7,
                 color="gray")
 
-    ax.set_yscale("log")
+    if log_y:
+        ax.set_yscale("log")
     ax.set_xlabel("Ecell (V)")
     ax.set_ylabel(ylabel)
     ax.set_title(f"Sample {sample}: {title}")
@@ -125,18 +149,18 @@ def main():
             df, ["R0"], sample,
             "R0 vs Ecell, split by Time", "R0 (Ohm)",
             OUTPUT_DIR / f"{sample}_R0_vs_Ecell_by_Time.png",
-            mode="time",
+            mode="time", log_y=False,
         )
         plot_single_axes(
             df, [c for c in TAU_COLS if c in df.columns], sample,
-            "tau1-tau4 vs Ecell, split by Time (violet->red = tau1->tau4)",
+            "tau1-tau4 vs Ecell, split by Time (per-tau gradient: tau1 red->orange ... tau4 blue->purple)",
             "tau (s)",
             OUTPUT_DIR / f"{sample}_tau_vs_Ecell_by_Time.png",
             mode="series",
         )
         plot_single_axes(
             df, [c for c in R_COLS if c in df.columns], sample,
-            "R0-R4 vs Ecell, split by Time (violet->red = R0->R4)",
+            "R0-R4 vs Ecell, split by Time (R0 shades of black, R1-R4 = tau1-tau4 gradients)",
             "R (Ohm)",
             OUTPUT_DIR / f"{sample}_R_vs_Ecell_by_Time.png",
             mode="series",
