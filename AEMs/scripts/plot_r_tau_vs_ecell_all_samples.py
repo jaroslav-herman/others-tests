@@ -41,6 +41,29 @@ R_COLS = ["R0", "R1", "R2", "R3", "R4"]
 
 PLOT_DPI = 150
 
+# Sample names from the shared Google Sheet 'electrolyzer_samples'
+# (file ID 1ycoCdaol3zYWx8PDTvrI30eZV0nuC7ooFpEvz9qOlds), Sample Number -> Sample Name.
+# Empty name -> plot title falls back to the bare sample number.
+SAMPLE_NAMES = {
+    "271": "", "287": "", "399": "",
+    "400": "400_V_V Ni in He sputtering, 3h, short act, RDC 1026",
+    "407": "", "424": "424_VI_VI_NiPTL_onbothanodecathode",
+    "450": "Ni on SS PTL", "461": "NiFe", "463": "SS_PTL-ONLY_both_sides",
+    "472": "NiO_300C_Irvine", "474": "Ni_on_Ni_PTL",
+    "486": "Ni90nm_on_etched_PIPERION", "490": "PIPERION_WITHOUT_ACTIVATION",
+    "491": "CoNi_t3", "498": "Ni90nm(100)_non-etched_piperion",
+    "499": "Ni90nm(100)_on_etched_piperion", "505": "Ni90nm(100)_non-etched_piperion",
+    "515": "NiFe_Devi", "516": "Ni_Bekaert_PTL_no_sputtering",
+    "524": "Ni_90nm_on_plain", "525": "Ni_90nm_on_Ni_PTL",
+    "529": "Ni_PTL_on_plain_AEM", "530": "Ni_90nm_on_etched",
+    "535": "aem_ti_ptl_no_pt",
+}
+
+
+def sample_label(sample):
+    name = SAMPLE_NAMES.get(sample, "")
+    return f"{sample} ({name})" if name else sample
+
 
 # ============================================================================
 # HELPERS
@@ -130,7 +153,8 @@ def plot_single_axes(df, y_cols, sample, title, ylabel, out_path, mode,
         ax.set_yscale("log")
     ax.set_xlabel("Ecell (V)")
     ax.set_ylabel(ylabel)
-    ax.set_title(f"Sample {sample}: {title}")
+    ax.set_title(title, fontsize=10)
+    fig.suptitle(sample_label(sample), fontsize=13)
     ax.grid(True, alpha=0.3)
     fig.tight_layout()
     fig.savefig(out_path, dpi=PLOT_DPI)
