@@ -13,8 +13,8 @@ Output files: O1s_529.0.dat, O1s_529.3.dat, ... in ./regions/
 import os
 import re
 
-FILE = r"C:\Users\Herman\OneDrive - Univerzita Karlova\CVXPS\CV_5mbar_Fixed_energy_5mVs_Ir_01.xy"  # path to your file
-OUT_DIR = r"C:\Users\Herman\OneDrive - Univerzita Karlova\CVXPS\CV_5mbar_Fixed_energy_5mVs_Ir_01/"                        # output folder
+FILE = r"C:\Users\Herman\OneDrive - Univerzita Karlova\CVXPS\CV_5mbar_Fixed_energy_5mVs_Ir_02.xy"  # path to your file
+OUT_DIR = r"C:\Users\Herman\OneDrive - Univerzita Karlova\CVXPS\CV_5mbar_Fixed_energy_5mVs_Ir_02/"                        # output folder
 
 def parse_file(filename):
     regions = {}
