@@ -11,13 +11,15 @@ three single-plot graphs per sample (all curves in ONE axes):
   3. R0..R4 vs Ecell, split by Time -> R0 in shades of black (black->gray),
      R1..R4 use the same gradients as tau1..tau4
 
-Graphs are saved directly into the AEM-WE data folder.
+Graphs are saved directly into the data folder.
 
 Usage:
-    python plot_r_tau_vs_ecell_all_samples.py
+    python plot_r_tau_vs_ecell_all_samples.py [data_glob] [output_dir]
+    # defaults: AEM-WE folder, graphs saved next to the CSVs
 """
 
 import glob
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -33,8 +35,16 @@ from matplotlib.colors import Normalize
 # CONFIGURATION
 # ============================================================================
 
-DATA_GLOB = r"C:\Users\Herman\OneDrive - Univerzita Karlova\AEM-WE\*_fit_export.csv"
-OUTPUT_DIR = Path(r"C:\Users\Herman\OneDrive - Univerzita Karlova\AEM-WE")
+DATA_GLOB = (
+    sys.argv[1]
+    if len(sys.argv) > 1
+    else r"C:\Users\Herman\OneDrive - Univerzita Karlova\AEM-WE\*_fit_export.csv"
+)
+OUTPUT_DIR = (
+    Path(sys.argv[2])
+    if len(sys.argv) > 2
+    else Path(r"C:\Users\Herman\OneDrive - Univerzita Karlova\AEM-WE")
+)
 
 TAU_COLS = ["tau1", "tau2", "tau3", "tau4"]
 R_COLS = ["R0", "R1", "R2", "R3", "R4"]
@@ -57,6 +67,10 @@ SAMPLE_NAMES = {
     "524": "Ni_90nm_on_plain", "525": "Ni_90nm_on_Ni_PTL",
     "529": "Ni_PTL_on_plain_AEM", "530": "Ni_90nm_on_etched",
     "535": "aem_ti_ptl_no_pt",
+    "453": "cathode etching 140 min", "455": "cathode_etching_series_35min",
+    "457": "cathode_etching_series_0min", "467": "cathode_etching_series_20min",
+    "468": "cathode_etching_series_210min", "476": "cathode_etching_series_70min",
+    "480": "cathode_etching_series_210min",
 }
 
 
