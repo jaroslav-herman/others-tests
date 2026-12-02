@@ -1,20 +1,24 @@
 """
 Export the R0+R2-corrected anode IV curves (cathode samples 455, 457, 476,
-480) in log-log scale and compute the Tafel slope of each curve.
+480) with a log-scale CURRENT axis only (E on a linear axis) and compute
+the Tafel slope of each curve.
 
 For each sample and each Time = 1..5:
   - corrected curve  E_iR_R0_R2 = Ecell - integral R0 dI - integral R2 dI
     (cumulative trapezoidal integral per Time group, NOT simple I*R)
-  - log-log plot (log10 I vs log10 E_corr); one PNG per Time with all samples
-  - Tafel slope from a linear fit  E_corr = a + b*log10(I)  over the most
-    linear current window (sliding window, best R^2), reported in mV/dec
+  - short-circuit correction: I_sc = average of the interpolated current at
+    Ecell = 1.36 V and 1.40 V per Time group, subtracted from the current
+    array; all current axes and the Tafel fit use I - I_sc
+  - semi-log plot (log10(I - I_sc) vs E_corr); one PNG per Time, all samples
+  - Tafel slope from a linear fit  E_corr = a + b*log10(I - I_sc)  over the
+    most linear current window (sliding window, best R^2), in mV/dec
 
-Only datapoints with Ecell <= 1.61 V and I > 0 are used.
+Only datapoints with Ecell <= 1.61 V and I - I_sc > 0 are used.
 
 Input : <BASE_DIR>/<sample>_fit_export.csv   (samples 455, 457, 476, 480)
 Output: <OUT_DIR>/R0R2_corrected_curves_455_457_476_480.csv
         <OUT_DIR>/Tafel_slopes_R0R2_corrected.csv
-        <OUT_DIR>/Time_<t>_R0R2_corrected_loglog.png   (t = 1..5)
+        <OUT_DIR>/Time_<t>_R0R2_corrected_logI.png   (t = 1..5)
 """
 
 import os
@@ -83,7 +87,8 @@ for s in SAMPLES:
     df["int_R2_dI"] = 0.0
     for _t, idx in df.groupby("Time").groups.items():
         sub = df.loc[idx]
-        I = np.concatenate([[0.0], sub["I_mA"].to_numpy() / 1000.0])   # A, prepend I=0
+        I = sub["I_mA"].to_numpy() / 1000.0
+        I = np.concatenate([[0.0], I])   # A, prepend I=0
         R0 = np.concatenate([[sub["R0"].iloc[0]], sub["R0"].to_numpy()])
         R2 = np.concatenate([[sub["R2"].iloc[0]], sub["R2"].to_numpy()])
         dI = np.diff(I)
@@ -93,6 +98,17 @@ for s in SAMPLES:
             np.concatenate([[0.0], np.cumsum(0.5 * (R2[1:] + R2[:-1]) * dI)])[1:]
 
     df["E_iR_R0_R2"] = df["Ecell_V"] - df["int_R0_dI"] - df["int_R2_dI"]
+
+    # Short-circuit correction per Time group: I_sc = mean of interpolated
+    # current at Ecell = 1.36 V and 1.40 V; subtracted from the current array.
+    df["I_sc_mA"] = 0.0
+    for _t, idx in df.groupby("Time").groups.items():
+        sub_e = df.loc[idx].sort_values("Ecell_V")
+        i_sc = 0.5 * (float(np.interp(1.36, sub_e["Ecell_V"], sub_e["I_mA"]))
+                      + float(np.interp(1.40, sub_e["Ecell_V"], sub_e["I_mA"])))
+        df.loc[idx, "I_sc_mA"] = i_sc
+    df["I_mA_sc"] = df["I_mA"] - df["I_sc_mA"]
+
     corrected[s] = df
     print(f"loaded {csv_path} ({len(df)} points after Ecell <= {ECELL_MAX} V filter)")
 
@@ -100,7 +116,7 @@ for s in SAMPLES:
 # Export the R0+R2-corrected curves as CSV
 # ---------------------------------------------------------------------------
 curves = pd.concat(
-    [corrected[s][["Time", "I_mA", "Ecell_V", "E_iR_R0_R2"]].assign(sample=s)
+    [corrected[s][["Time", "I_mA", "I_sc_mA", "I_mA_sc", "Ecell_V", "E_iR_R0_R2"]].assign(sample=s)
      for s in SAMPLES],
     ignore_index=True,
 )
@@ -114,8 +130,8 @@ print(f"  -> saved {curves_path}")
 rows = []
 for s in SAMPLES:
     for t in TIMES:
-        sub = corrected[s][corrected[s]["Time"] == t].sort_values("I_mA")
-        fit = tafel_fit(sub["I_mA"].to_numpy(), sub["E_iR_R0_R2"].to_numpy())
+        sub = corrected[s][corrected[s]["Time"] == t].sort_values("I_mA_sc")
+        fit = tafel_fit(sub["I_mA_sc"].to_numpy(), sub["E_iR_R0_R2"].to_numpy())
         if fit is None:
             print(f"  warning: sample {s} Time={t}: not enough points for Tafel fit")
             continue
@@ -133,7 +149,7 @@ tafel.to_csv(tafel_path, index=False)
 print(f"  -> saved {tafel_path}")
 
 # ---------------------------------------------------------------------------
-# Log-log plots, one per Time, all samples, Tafel slope in the legend
+# Semi-log plots (log current axis only), one per Time, all samples, Tafel slope in legend
 # ---------------------------------------------------------------------------
 colors = dict(zip(SAMPLES, ["tab:blue", "tab:orange", "tab:green", "tab:red"]))
 slope_lookup = {(r["sample"], r["Time"]): r["tafel_slope_mV_per_dec"] for r in rows}
@@ -141,24 +157,24 @@ slope_lookup = {(r["sample"], r["Time"]): r["tafel_slope_mV_per_dec"] for r in r
 for t in TIMES:
     fig, ax = plt.subplots(figsize=(8, 6))
     for s in SAMPLES:
-        sub = corrected[s][(corrected[s]["Time"] == t) & (corrected[s]["I_mA"] > 0)]
-        sub = sub.sort_values("I_mA")
+        sub = corrected[s][(corrected[s]["Time"] == t) & (corrected[s]["I_mA_sc"] > 0)]
+        sub = sub.sort_values("I_mA_sc")
         if sub.empty:
-            print(f"  warning: sample {s} has no I>0 data for Time={t}")
+            print(f"  warning: sample {s} has no I-I_sc>0 data for Time={t}")
             continue
         label = f"sample {s}"
         if (s, t) in slope_lookup:
             label += f"  (Tafel {slope_lookup[(s, t)]:.0f} mV/dec)"
-        ax.plot(np.log10(sub["I_mA"]), np.log10(sub["E_iR_R0_R2"]), "o-",
-                ms=3, lw=1, color=colors[s], label=label)
-    ax.set_xlabel("log10(I / mA)")
-    ax.set_ylabel("log10(Ecell − ∫(R0+R2) dI / V)")
-    ax.set_title(f"R0+R2-corrected anode IV curves (log-log) – Time {t} "
+        ax.semilogx(sub["I_mA_sc"], sub["E_iR_R0_R2"], "o-",
+                    ms=3, lw=1, color=colors[s], label=label)
+    ax.set_xlabel("I − I_sc / mA (log scale)")
+    ax.set_ylabel("Ecell − ∫(R0+R2) dI / V")
+    ax.set_title(f"R0+R2-corrected anode IV curves (log I axis) – Time {t} "
                  f"(Ecell ≤ {ECELL_MAX} V)")
     ax.grid(True, alpha=0.3, which="both")
     ax.legend()
     fig.tight_layout()
-    out_png = os.path.join(OUT_DIR, f"Time_{t}_R0R2_corrected_loglog.png")
+    out_png = os.path.join(OUT_DIR, f"Time_{t}_R0R2_corrected_logI.png")
     fig.savefig(out_png, dpi=200)
     plt.close(fig)
     print(f"  -> saved {out_png}")

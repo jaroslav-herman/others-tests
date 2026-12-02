@@ -10,6 +10,9 @@ For each Time = 1..5 a separate PNG is produced containing 3 subplots:
 Each subplot shows one curve per sample (455, 457, 476, 480).
 The iR correction is the cumulative trapezoidal integral of R(I) dI computed
 per Time group (R changes with I), NOT the simple I*R product.
+Short-circuit correction: per Time group, I_sc = average of the interpolated
+current at Ecell = 1.36 V and 1.40 V; I_sc is subtracted from the current
+array (all plots use I - I_sc).
 Only datapoints with Ecell <= 1.61 V are used.
 
 Input : <BASE_DIR>/<sample>_fit_export.csv   (samples 455, 457, 476, 480)
@@ -68,6 +71,16 @@ for s in SAMPLES:
     df["E_iR_R0"] = df["Ecell_V"] - df["int_R0_dI"]
     df["E_iR_R0_R2"] = df["Ecell_V"] - df["int_R0_dI"] - df["int_R2_dI"]
 
+    # Short-circuit correction per Time group: I_sc = mean of interpolated
+    # current at Ecell = 1.36 V and 1.40 V; subtracted from the current array.
+    df["I_sc_mA"] = 0.0
+    for _t, idx in df.groupby("Time").groups.items():
+        sub_e = df.loc[idx].sort_values("Ecell_V")
+        i_sc = 0.5 * (float(np.interp(1.36, sub_e["Ecell_V"], sub_e["I_mA"]))
+                      + float(np.interp(1.40, sub_e["Ecell_V"], sub_e["I_mA"])))
+        df.loc[idx, "I_sc_mA"] = i_sc
+    df["I_mA_sc"] = df["I_mA"] - df["I_sc_mA"]
+
     corrected[s] = df
     print(f"loaded {csv_path} ({len(df)} points after Ecell <= {ECELL_MAX} V filter)")
 
@@ -86,12 +99,12 @@ for t in TIMES:
     fig, axes = plt.subplots(3, 1, figsize=(8, 12), sharex=True)
 
     for s in SAMPLES:
-        sub = corrected[s][corrected[s]["Time"] == t].sort_values("I_mA")
+        sub = corrected[s][corrected[s]["Time"] == t].sort_values("I_mA_sc")
         if sub.empty:
             print(f"  warning: sample {s} has no data for Time={t}")
             continue
         for ax, (col, _ylab) in zip(axes, panels):
-            ax.plot(sub["I_mA"], sub[col], "o-", ms=3, lw=1,
+            ax.plot(sub["I_mA_sc"], sub[col], "o-", ms=3, lw=1,
                     color=colors[s], label=f"sample {s}")
 
     for ax, (_col, ylab) in zip(axes, panels):
@@ -99,8 +112,8 @@ for t in TIMES:
         ax.grid(True, alpha=0.3)
         ax.legend()
     axes[0].set_title(f"Anode IV curve for different cathodes – Time {t} "
-                      f"(Ecell ≤ {ECELL_MAX} V)")
-    axes[-1].set_xlabel("I / mA")
+                      f"(Ecell ≤ {ECELL_MAX} V, I − I_sc)")
+    axes[-1].set_xlabel("I − I_sc / mA")
     fig.tight_layout()
 
     out_png = os.path.join(OUT_DIR, f"Time_{t}_corrected_comparison.png")
