@@ -6,6 +6,8 @@ is one I-V curve. Sample 470 was fitted without R2, so R2 is filled with 0
 for the corrections. Short-circuit correction: per sample, I_sc = average of
 the interpolated current at Ecell = 1.36 V and 1.40 V, subtracted from the
 current array; all current axes and Tafel fits use I - I_sc.
+The Tafel fit range is set via TAFEL_I_MIN_MA / TAFEL_I_MAX_MA at the top
+of the script (None = whole curve).
 
 Produces (all in the same folder as the input CSV):
   - C1 and R0 vs current (log I axis) and vs Ecell:  <param>_vs_I.png,
@@ -40,6 +42,11 @@ ECELL_MAX = 1.61                          # V – upper limit for datapoints
 MIN_WINDOW_PTS = 5                        # min points in an IV Tafel window
 MIN_WINDOW_DECADES = 0.5                  # min log10(I) span of a window
 
+# --- Tafel fit range: set these two numbers to restrict the current window
+# --- used for BOTH Tafel fits (1/R1 and corrected IV). None = whole curve.
+TAFEL_I_MIN_MA = None                     # e.g. 20.0
+TAFEL_I_MAX_MA = None                     # e.g. 600.0
+
 
 def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):
     """Tafel slope from E vs log10(I): best-R^2 sliding window. Returns
@@ -50,10 +57,11 @@ def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):
     I, E = I[order], E[order]
     x = np.log10(I)
     n = len(x)
-    if n < MIN_WINDOW_PTS:
+    if n < 3:
         return None
+    min_pts = min(MIN_WINDOW_PTS, n)
     best = None
-    for w in range(n, MIN_WINDOW_PTS - 1, -1):
+    for w in range(n, min_pts - 1, -1):
         for start in range(0, n - w + 1):
             xs, ys = x[start:start + w], E[start:start + w]
             if xs[-1] - xs[0] < MIN_WINDOW_DECADES:
@@ -65,6 +73,17 @@ def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):
             if best is None or r2 > best[2]:
                 best = (b * 1000.0, a, r2, I[start], I[start + w - 1], w)
     return best
+
+
+def tafel_mask(I_mA: np.ndarray) -> np.ndarray:
+    """Boolean mask selecting the Tafel fit range set by TAFEL_I_MIN_MA /
+    TAFEL_I_MAX_MA (None = no bound, whole curve)."""
+    m = np.ones(len(I_mA), dtype=bool)
+    if TAFEL_I_MIN_MA is not None:
+        m &= I_mA >= TAFEL_I_MIN_MA
+    if TAFEL_I_MAX_MA is not None:
+        m &= I_mA <= TAFEL_I_MAX_MA
+    return m
 
 
 # ---------------------------------------------------------------------------
@@ -118,10 +137,12 @@ for s in samples:
     sub = df[df["Sample"] == s].sort_values("I_mA")
     x = sub["I_mA_sc"].to_numpy()
     y = (1.0 / sub["R1"]).to_numpy()
-    k = float(np.sum(x[2:-3] * y[2:-3]) / np.sum(x[2:-3] * x[2:-3]))
+    m = tafel_mask(x)
+    print(f"  sample {s}: Tafel range {x[m].min():.1f}..{x[m].max():.1f} mA ({int(m.sum())} pts)")
+    k = float(np.sum(x[m] * y[m]) / np.sum(x[m] * x[m]))
     tafel_invR1 = 2.3 / k
     invR1_fit[s] = (k, tafel_invR1)
-    fit = tafel_fit_iv(x[2:-3], sub["E_iR_R0_R2"].to_numpy()[2:-3])
+    fit = tafel_fit_iv(x[m], sub["E_iR_R0_R2"].to_numpy()[m])
     if fit is None:
         tafel_iv, r2, i_min, i_max, npts = np.nan, np.nan, np.nan, np.nan, 0
     else:
