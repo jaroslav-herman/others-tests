@@ -9,7 +9,8 @@ current at Ecell = 1.36 V and 1.40 V; subtracted from the current array.
 For 1/R1 the curve is fitted by a line through the origin y = k*x and the
 legend shows the Tafel slope 2.3/k (mV/dec).
 
-Only datapoints with Ecell_V < 1.61 V and I - I_sc > 0 are used.
+Only datapoints with Ecell_V < 1.61 V, 'Cycle mod' > 6 and I - I_sc > 0 are
+used. C1, C2 and R0 are plotted on a log x axis; 1/R1 on a LINEAR x axis.
 
 Input : <BASE_DIR>/<sample>_fit_export.csv   (samples 455, 457, 476, 480)
 Output: <OUT_DIR>/<param>_vs_I_by_Time.png   (param = C1, C2, R0, 1R1)
@@ -47,6 +48,9 @@ for f in files:
     name = os.path.basename(f).split("_fit_export")[0]      # sample number
     df = pd.read_csv(f, sep=",")
     df = df[df["Ecell_V"] < ECELL_MAX].copy()
+    # keep only cycles with 'Cycle mod' > 6 (column name varies: "Cycle mod <N>")
+    cycle_col = next(c for c in df.columns if c.startswith("Cycle mod"))
+    df = df[df[cycle_col] > 6].copy()
 
     # Short-circuit correction per Time group: I_sc = mean of interpolated
     # current at Ecell = 1.36 V and 1.40 V; subtracted from the current array.
@@ -88,14 +92,19 @@ for param in PARAMS:
                 ax.plot(x, k * x, "-", lw=1.5, alpha=0.6, color=colors[name])
                 print(f"  {param} sample {name} Time={t}: k = {k:.6g} 1/(ohm*mA), "
                       f"2.3/k = {tafel:.1f} mV/dec")
-            ax.semilogx(sub["I_mA_sc"], y, "o-", ms=3, lw=1,
-                        color=colors[name], label=label)
+                ax.plot(sub["I_mA_sc"], y, "o-", ms=3, lw=1,
+                        color=colors[name], label=label)      # LINEAR x axis
+            else:
+                ax.semilogx(sub["I_mA_sc"], y, "o-", ms=3, lw=1,
+                            color=colors[name], label=label)      # log x axis
         ax.set_ylabel(param)
         ax.set_title(f"Time {t}")
         ax.grid(True, alpha=0.3, which="both")
         ax.legend(fontsize=8)
-    axes[-1].set_xlabel("I − I_sc / mA (log scale)")
-    fig.suptitle(f"{param} vs I − I_sc (Ecell < {ECELL_MAX} V, log I axis)")
+    xlab = "I − I_sc / mA" + ("" if param == "1/R1" else " (log scale)")
+    axes[-1].set_xlabel(xlab)
+    fig.suptitle(f"{param} vs I − I_sc (Ecell < {ECELL_MAX} V, Cycle mod > 6, "
+                 + ("linear I axis)" if param == "1/R1" else "log I axis)"))
     fig.tight_layout()
 
     out_png = os.path.join(OUT_DIR, f"{fname}_vs_I_by_Time.png")
