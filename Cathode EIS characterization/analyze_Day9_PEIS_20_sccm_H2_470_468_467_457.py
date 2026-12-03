@@ -280,15 +280,14 @@ for s in samples:
     if s in iv_fit:
         slope, a, r2, i_min, i_max, _n = iv_fit[s]
         xf = np.logspace(np.log10(i_min), np.log10(i_max), 50)
+        i_ex = 10.0 ** ((1.18 - a) / (slope / 1000.0))
         ax.semilogx(xf, a + (slope / 1000.0) * np.log10(xf), "-", lw=1.5,
                     color=colors[s],
                     label=f"sample {s}: {slope:.1f} mV/dec "
-                          f"(R²={r2:.4f}, {i_min:.0f}–{i_max:.0f} mA)")
-        i_ex = 10.0 ** ((1.18 - a) / (slope / 1000.0))
-        ax.plot([i_ex], [1.18], "*", ms=12, color=colors[s])
+                          f"(R²={r2:.4f}, {i_min:.0f}–{i_max:.0f} mA, "
+                          f"I(1.18 V)={i_ex:.2e} mA)")
     else:
         ax.plot([], [], color=colors[s], label=f"sample {s}")
-ax.axhline(1.18, ls=":", lw=1, color="gray")
 ax.set_xlabel("I − I_sc / mA (log scale)")
 ax.set_ylabel("Ecell − ∫(R0+R2) dI / V")
 ax.set_title("Tafel fit of R0+R2-corrected IV curves (E vs log I)")
