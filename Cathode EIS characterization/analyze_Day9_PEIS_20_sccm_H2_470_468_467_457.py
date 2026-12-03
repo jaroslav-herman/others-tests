@@ -47,7 +47,7 @@ MIN_WINDOW_DECADES = 0.5                  # min log10(I) span of a window
 # --- fit is a single line over exactly that window; if both are None, the
 # --- IV Tafel slope is auto-selected (best-R^2 sliding window).
 TAFEL_I_MIN_MA = 10                    # e.g. 20.0
-TAFEL_I_MAX_MA = 999                     # e.g. 600.0
+TAFEL_I_MAX_MA = 200                     # e.g. 600.0
 
 
 def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):

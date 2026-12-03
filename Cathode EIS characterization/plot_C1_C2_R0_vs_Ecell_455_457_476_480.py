@@ -84,8 +84,8 @@ for param in PARAMS:
             label = f"sample {name}"
             if param == "1/R1":
                 # fit y = k*x through the origin; Tafel slope = 2.3/k
-                x = sub["I_mA_sc"].to_numpy()
-                yy = y.to_numpy()
+                x = sub["I_mA_sc"].to_numpy()[:-5]
+                yy = y.to_numpy()[:-5]
                 k = float(np.sum(x * yy) / np.sum(x * x))
                 tafel = 2.3 / k
                 label += f"  (2.3/k = {tafel:.1f} mV/dec)"
