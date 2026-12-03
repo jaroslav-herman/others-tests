@@ -1,0 +1,203 @@
+"""
+Day9 PEIS at 20 sccm H2 (GDE, nGDL) – full analysis of the eisyFIT fit export.
+
+Data are split only by Sample (470, 468, 467, 457), not by Time; each sample
+is one I-V curve. Sample 470 was fitted without R2, so R2 is filled with 0
+for the corrections.
+
+Produces (all in the same folder as the input CSV):
+  - C1 and R0 vs current (log I axis) and vs Ecell:  <param>_vs_I.png,
+    <param>_vs_Ecell.png
+  - IV curves uncorrected / R0-corrected / R0+R2-corrected (cumulative
+    integral of R dI per sample, NOT simple I*R):  IV_curves_corrected_comparison.png
+  - 1/R1 vs I (linear axis) with y = k*x fit, 2.3/k in legend:  invR1_vs_I.png
+  - Tafel slopes from 1/R1 (2.3/k) and from the R0+R2-corrected IV curve
+    (E vs log10 I, best-R^2 sliding window):  Tafel_slopes_Day9_PEIS_20_sccm_H2.csv
+
+Input : Day9_PEIS_20_sccm_H2_fit_export.csv
+Output: same folder
+"""
+
+import os
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+BASE_DIR = r"C:\Users\Herman\OneDrive - Univerzita Karlova\katodovy oblouk\Preliminary graphs\GDE,nGDL 20 sccm H2"
+IN_CSV = os.path.join(BASE_DIR, "Day9_PEIS_20_sccm_H2_fit_export.csv")
+OUT_DIR = BASE_DIR
+ECELL_MAX = 1.61                          # V – upper limit for datapoints
+MIN_WINDOW_PTS = 8                        # min points in an IV Tafel window
+MIN_WINDOW_DECADES = 0.5                  # min log10(I) span of a window
+
+
+def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):
+    """Tafel slope from E vs log10(I): best-R^2 sliding window. Returns
+    (slope_mV_per_dec, intercept_V, r2, I_min, I_max, n_pts) or None."""
+    mask = I_mA > 0
+    I, E = I_mA[mask], E[mask]
+    order = np.argsort(I)
+    I, E = I[order], E[order]
+    x = np.log10(I)
+    n = len(x)
+    if n < MIN_WINDOW_PTS:
+        return None
+    best = None
+    for w in range(n, MIN_WINDOW_PTS - 1, -1):
+        for start in range(0, n - w + 1):
+            xs, ys = x[start:start + w], E[start:start + w]
+            if xs[-1] - xs[0] < MIN_WINDOW_DECADES:
+                continue
+            b, a = np.polyfit(xs, ys, 1)
+            ss_res = float(np.sum((ys - (a + b * xs)) ** 2))
+            ss_tot = float(np.sum((ys - ys.mean()) ** 2))
+            r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+            if best is None or r2 > best[2]:
+                best = (b * 1000.0, a, r2, I[start], I[start + w - 1], w)
+    return best
+
+
+# ---------------------------------------------------------------------------
+# Load + corrections
+# ---------------------------------------------------------------------------
+df = pd.read_csv(IN_CSV)
+df = df[df["Ecell_V"] <= ECELL_MAX].copy()
+df["R2"] = df["R2"].fillna(0.0)            # sample 470 has no R2 -> zeros
+
+df = df.sort_values(["Sample", "I_mA"])
+df["int_R0_dI"] = 0.0
+df["int_R2_dI"] = 0.0
+for _s, idx in df.groupby("Sample").groups.items():
+    sub = df.loc[idx]
+    I = np.concatenate([[0.0], sub["I_mA"].to_numpy() / 1000.0])       # A, prepend I=0
+    R0 = np.concatenate([[sub["R0"].iloc[0]], sub["R0"].to_numpy()])
+    R2 = np.concatenate([[sub["R2"].iloc[0]], sub["R2"].to_numpy()])
+    dI = np.diff(I)
+    df.loc[sub.index, "int_R0_dI"] = \
+        np.concatenate([[0.0], np.cumsum(0.5 * (R0[1:] + R0[:-1]) * dI)])[1:]
+    df.loc[sub.index, "int_R2_dI"] = \
+        np.concatenate([[0.0], np.cumsum(0.5 * (R2[1:] + R2[:-1]) * dI)])[1:]
+
+df["E_iR_R0"] = df["Ecell_V"] - df["int_R0_dI"]
+df["E_iR_R0_R2"] = df["Ecell_V"] - df["int_R0_dI"] - df["int_R2_dI"]
+
+samples = sorted(df["Sample"].unique())
+colors = dict(zip(samples, ["tab:blue", "tab:orange", "tab:green", "tab:red"]))
+print(f"loaded {IN_CSV}: {len(df)} points, samples {samples}")
+
+# ---------------------------------------------------------------------------
+# Tafel slopes: from 1/R1 (y = k*x) and from the R0+R2-corrected IV curve
+# ---------------------------------------------------------------------------
+tafel_rows = []
+invR1_fit = {}
+iv_fit = {}
+for s in samples:
+    sub = df[df["Sample"] == s].sort_values("I_mA")
+    x = sub["I_mA"].to_numpy()
+    y = (1.0 / sub["R1"]).to_numpy()
+    k = float(np.sum(x * y) / np.sum(x * x))
+    tafel_invR1 = 2.3 / k
+    invR1_fit[s] = (k, tafel_invR1)
+    fit = tafel_fit_iv(x, sub["E_iR_R0_R2"].to_numpy())
+    if fit is None:
+        tafel_iv, r2, i_min, i_max, npts = np.nan, np.nan, np.nan, np.nan, 0
+    else:
+        tafel_iv, _a, r2, i_min, i_max, npts = fit
+        iv_fit[s] = fit
+    tafel_rows.append({"sample": s, "tafel_from_1R1_mV_per_dec": round(tafel_invR1, 1),
+                       "tafel_from_IV_R0R2_mV_per_dec": round(tafel_iv, 1),
+                       "IV_R2": round(r2, 5), "IV_I_min_mA": round(i_min, 2),
+                       "IV_I_max_mA": round(i_max, 2), "IV_n_points": npts})
+    print(f"  sample {s}: 1/R1 -> 2.3/k = {tafel_invR1:6.1f} mV/dec | "
+          f"IV(R0+R2) -> {tafel_iv:6.1f} mV/dec (R2={r2:.5f})")
+
+tafel = pd.DataFrame(tafel_rows)
+tafel_path = os.path.join(OUT_DIR, "Tafel_slopes_Day9_PEIS_20_sccm_H2.csv")
+tafel.to_csv(tafel_path, index=False)
+print(f"  -> saved {tafel_path}")
+
+# ---------------------------------------------------------------------------
+# C1 and R0 vs current (log I) and vs Ecell
+# ---------------------------------------------------------------------------
+for param in ["C1", "R0"]:
+    for xcol, xlab, logx, suffix in [("I_mA", "I / mA (log scale)", True, "I"),
+                                     ("Ecell_V", "Ecell / V", False, "Ecell")]:
+        fig, ax = plt.subplots(figsize=(8, 6))
+        for s in samples:
+            sub = df[df["Sample"] == s].sort_values(xcol)
+            if logx:
+                sub = sub[sub["I_mA"] > 0]
+                ax.semilogx(sub["I_mA"], sub[param], "o-", ms=4, lw=1,
+                            color=colors[s], label=f"sample {s}")
+            else:
+                ax.plot(sub["Ecell_V"], sub[param], "o-", ms=4, lw=1,
+                        color=colors[s], label=f"sample {s}")
+        ax.set_xlabel(xlab)
+        ax.set_ylabel(param)
+        ax.set_title(f"{param} vs {xcol} (Ecell ≤ {ECELL_MAX} V)")
+        ax.grid(True, alpha=0.3, which="both")
+        ax.legend()
+        fig.tight_layout()
+        out_png = os.path.join(OUT_DIR, f"{param}_vs_{suffix}.png")
+        fig.savefig(out_png, dpi=200)
+        plt.close(fig)
+        print(f"  -> saved {out_png}")
+
+# ---------------------------------------------------------------------------
+# IV curves: uncorrected / R0 / R0+R2 corrected, Tafel slope from IV in legend
+# ---------------------------------------------------------------------------
+panels = [("Ecell_V", "Ecell (uncorrected) / V"),
+          ("E_iR_R0", "Ecell − ∫R0 dI / V"),
+          ("E_iR_R0_R2", "Ecell − ∫(R0+R2) dI / V")]
+fig, axes = plt.subplots(3, 1, figsize=(8, 12), sharex=True)
+for s in samples:
+    sub = df[df["Sample"] == s].sort_values("I_mA")
+    label = f"sample {s}"
+    if s in iv_fit:
+        label += f"  (Tafel {iv_fit[s][0]:.0f} mV/dec)"
+    for ax, (col, _ylab) in zip(axes, panels):
+        ax.plot(sub["I_mA"], sub[col], "o-", ms=4, lw=1, color=colors[s], label=label)
+for ax, (_col, ylab) in zip(axes, panels):
+    ax.set_ylabel(ylab)
+    ax.grid(True, alpha=0.3)
+    ax.legend(fontsize=8)
+axes[0].set_title(f"Day9 PEIS 20 sccm H2 – IV curves (Ecell ≤ {ECELL_MAX} V); "
+                  f"Tafel from R0+R2-corrected curve")
+axes[-1].set_xlabel("I / mA")
+fig.tight_layout()
+out_png = os.path.join(OUT_DIR, "IV_curves_corrected_comparison.png")
+fig.savefig(out_png, dpi=200)
+plt.close(fig)
+print(f"  -> saved {out_png}")
+
+# ---------------------------------------------------------------------------
+# 1/R1 vs I (linear x), y = k*x fit, 2.3/k in legend
+# ---------------------------------------------------------------------------
+fig, ax = plt.subplots(figsize=(8, 6))
+for s in samples:
+    sub = df[df["Sample"] == s].sort_values("I_mA")
+    sub = sub[sub["I_mA"] > 0]
+    x = sub["I_mA"].to_numpy()
+    y = (1.0 / sub["R1"]).to_numpy()
+    k, tafel_invR1 = invR1_fit[s]
+    ax.plot(x, k * x, "-", lw=1.5, alpha=0.6, color=colors[s])
+    ax.plot(x, y, "o", ms=4, color=colors[s],
+            label=f"sample {s}  (2.3/k = {tafel_invR1:.1f} mV/dec)")
+ax.set_xlabel("I / mA")
+ax.set_ylabel("1/R1 / 1/ohm")
+ax.set_title("1/R1 vs I, fit y = k·x (Tafel slope 2.3/k in legend)")
+ax.grid(True, alpha=0.3)
+ax.legend(fontsize=8)
+fig.tight_layout()
+out_png = os.path.join(OUT_DIR, "invR1_vs_I.png")
+fig.savefig(out_png, dpi=200)
+plt.close(fig)
+print(f"  -> saved {out_png}")
+
+print("Done.")
