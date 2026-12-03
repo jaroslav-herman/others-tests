@@ -11,6 +11,8 @@ Produces (all in the same folder as the input CSV):
   - IV curves uncorrected / R0-corrected / R0+R2-corrected (cumulative
     integral of R dI per sample, NOT simple I*R):  IV_curves_corrected_comparison.png
   - 1/R1 vs I (linear axis) with y = k*x fit, 2.3/k in legend:  invR1_vs_I.png
+  - Tafel fit of the R0+R2-corrected IV curves on a log I axis (E vs log10 I
+    with the best-R^2 window fit line):  Tafel_fit_IV_R0R2_logI.png
   - Tafel slopes from 1/R1 (2.3/k) and from the R0+R2-corrected IV curve
     (E vs log10 I, best-R^2 sliding window):  Tafel_slopes_Day9_PEIS_20_sccm_H2.csv
 
@@ -196,6 +198,34 @@ ax.grid(True, alpha=0.3)
 ax.legend(fontsize=8)
 fig.tight_layout()
 out_png = os.path.join(OUT_DIR, "invR1_vs_I.png")
+fig.savefig(out_png, dpi=200)
+plt.close(fig)
+print(f"  -> saved {out_png}")
+
+# ---------------------------------------------------------------------------
+# Tafel fit of the R0+R2-corrected IV curves on a log current axis
+# ---------------------------------------------------------------------------
+fig, ax = plt.subplots(figsize=(8, 6))
+for s in samples:
+    sub = df[df["Sample"] == s].sort_values("I_mA")
+    sub = sub[sub["I_mA"] > 0]
+    ax.semilogx(sub["I_mA"], sub["E_iR_R0_R2"], "o", ms=4, color=colors[s])
+    if s in iv_fit:
+        slope, a, r2, i_min, i_max, _n = iv_fit[s]
+        xf = np.logspace(np.log10(i_min), np.log10(i_max), 50)
+        ax.semilogx(xf, a + (slope / 1000.0) * np.log10(xf), "-", lw=1.5,
+                    color=colors[s],
+                    label=f"sample {s}: {slope:.1f} mV/dec "
+                          f"(R²={r2:.4f}, {i_min:.0f}–{i_max:.0f} mA)")
+    else:
+        ax.plot([], [], color=colors[s], label=f"sample {s}")
+ax.set_xlabel("I / mA (log scale)")
+ax.set_ylabel("Ecell − ∫(R0+R2) dI / V")
+ax.set_title("Tafel fit of R0+R2-corrected IV curves (E vs log I)")
+ax.grid(True, alpha=0.3, which="both")
+ax.legend(fontsize=8)
+fig.tight_layout()
+out_png = os.path.join(OUT_DIR, "Tafel_fit_IV_R0R2_logI.png")
 fig.savefig(out_png, dpi=200)
 plt.close(fig)
 print(f"  -> saved {out_png}")
