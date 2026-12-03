@@ -3,7 +3,9 @@ Day9 PEIS at 20 sccm H2 (GDE, nGDL) – full analysis of the eisyFIT fit export.
 
 Data are split only by Sample (470, 468, 467, 457), not by Time; each sample
 is one I-V curve. Sample 470 was fitted without R2, so R2 is filled with 0
-for the corrections.
+for the corrections. Short-circuit correction: per sample, I_sc = average of
+the interpolated current at Ecell = 1.36 V and 1.40 V, subtracted from the
+current array; all current axes and Tafel fits use I - I_sc.
 
 Produces (all in the same folder as the input CSV):
   - C1 and R0 vs current (log I axis) and vs Ecell:  <param>_vs_I.png,
@@ -35,7 +37,7 @@ BASE_DIR = r"C:\Users\Herman\OneDrive - Univerzita Karlova\katodovy oblouk\Preli
 IN_CSV = os.path.join(BASE_DIR, "Day9_PEIS_20_sccm_H2_fit_export.csv")
 OUT_DIR = BASE_DIR
 ECELL_MAX = 1.61                          # V – upper limit for datapoints
-MIN_WINDOW_PTS = 8                        # min points in an IV Tafel window
+MIN_WINDOW_PTS = 5                        # min points in an IV Tafel window
 MIN_WINDOW_DECADES = 0.5                  # min log10(I) span of a window
 
 
@@ -89,6 +91,19 @@ for _s, idx in df.groupby("Sample").groups.items():
 df["E_iR_R0"] = df["Ecell_V"] - df["int_R0_dI"]
 df["E_iR_R0_R2"] = df["Ecell_V"] - df["int_R0_dI"] - df["int_R2_dI"]
 
+# Short-circuit correction per sample curve: I_sc = mean of interpolated
+# current at Ecell = 1.36 V and 1.40 V; subtracted from the current array.
+# (Note: data start at ~1.40 V, so the 1.36 V value clamps to the first point.)
+df["I_sc_mA"] = 0.0
+for _s, idx in df.groupby("Sample").groups.items():
+    sub_e = df.loc[idx].sort_values("Ecell_V")
+    i_sc = 0.5 * (float(np.interp(1.36, sub_e["Ecell_V"], sub_e["I_mA"]))
+                  + float(np.interp(1.40, sub_e["Ecell_V"], sub_e["I_mA"])))
+    df.loc[idx, "I_sc_mA"] = i_sc
+df["I_mA_sc"] = df["I_mA"] - df["I_sc_mA"]
+for s in sorted(df["Sample"].unique()):
+    print(f"  sample {s}: I_sc = {df[df['Sample'] == s]['I_sc_mA'].iloc[0]:.2f} mA")
+
 samples = sorted(df["Sample"].unique())
 colors = dict(zip(samples, ["tab:blue", "tab:orange", "tab:green", "tab:red"]))
 print(f"loaded {IN_CSV}: {len(df)} points, samples {samples}")
@@ -101,12 +116,12 @@ invR1_fit = {}
 iv_fit = {}
 for s in samples:
     sub = df[df["Sample"] == s].sort_values("I_mA")
-    x = sub["I_mA"].to_numpy()
+    x = sub["I_mA_sc"].to_numpy()
     y = (1.0 / sub["R1"]).to_numpy()
-    k = float(np.sum(x * y) / np.sum(x * x))
+    k = float(np.sum(x[2:-3] * y[2:-3]) / np.sum(x[2:-3] * x[2:-3]))
     tafel_invR1 = 2.3 / k
     invR1_fit[s] = (k, tafel_invR1)
-    fit = tafel_fit_iv(x, sub["E_iR_R0_R2"].to_numpy())
+    fit = tafel_fit_iv(x[2:-3], sub["E_iR_R0_R2"].to_numpy()[2:-3])
     if fit is None:
         tafel_iv, r2, i_min, i_max, npts = np.nan, np.nan, np.nan, np.nan, 0
     else:
@@ -128,14 +143,14 @@ print(f"  -> saved {tafel_path}")
 # C1 and R0 vs current (log I) and vs Ecell
 # ---------------------------------------------------------------------------
 for param in ["C1", "R0"]:
-    for xcol, xlab, logx, suffix in [("I_mA", "I / mA (log scale)", True, "I"),
+    for xcol, xlab, logx, suffix in [("I_mA", "I − I_sc / mA (log scale)", True, "I"),
                                      ("Ecell_V", "Ecell / V", False, "Ecell")]:
         fig, ax = plt.subplots(figsize=(8, 6))
         for s in samples:
             sub = df[df["Sample"] == s].sort_values(xcol)
             if logx:
-                sub = sub[sub["I_mA"] > 0]
-                ax.semilogx(sub["I_mA"], sub[param], "o-", ms=4, lw=1,
+                sub = sub[sub["I_mA_sc"] > 0]
+                ax.semilogx(sub["I_mA_sc"], sub[param], "o-", ms=4, lw=1,
                             color=colors[s], label=f"sample {s}")
             else:
                 ax.plot(sub["Ecell_V"], sub[param], "o-", ms=4, lw=1,
@@ -164,14 +179,14 @@ for s in samples:
     if s in iv_fit:
         label += f"  (Tafel {iv_fit[s][0]:.0f} mV/dec)"
     for ax, (col, _ylab) in zip(axes, panels):
-        ax.plot(sub["I_mA"], sub[col], "o-", ms=4, lw=1, color=colors[s], label=label)
+        ax.plot(sub["I_mA_sc"], sub[col], "o-", ms=4, lw=1, color=colors[s], label=label)
 for ax, (_col, ylab) in zip(axes, panels):
     ax.set_ylabel(ylab)
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=8)
 axes[0].set_title(f"Day9 PEIS 20 sccm H2 – IV curves (Ecell ≤ {ECELL_MAX} V); "
                   f"Tafel from R0+R2-corrected curve")
-axes[-1].set_xlabel("I / mA")
+axes[-1].set_xlabel("I − I_sc / mA")
 fig.tight_layout()
 out_png = os.path.join(OUT_DIR, "IV_curves_corrected_comparison.png")
 fig.savefig(out_png, dpi=200)
@@ -184,14 +199,14 @@ print(f"  -> saved {out_png}")
 fig, ax = plt.subplots(figsize=(8, 6))
 for s in samples:
     sub = df[df["Sample"] == s].sort_values("I_mA")
-    sub = sub[sub["I_mA"] > 0]
-    x = sub["I_mA"].to_numpy()
+    sub = sub[sub["I_mA_sc"] > 0]
+    x = sub["I_mA_sc"].to_numpy()
     y = (1.0 / sub["R1"]).to_numpy()
     k, tafel_invR1 = invR1_fit[s]
     ax.plot(x, k * x, "-", lw=1.5, alpha=0.6, color=colors[s])
     ax.plot(x, y, "o", ms=4, color=colors[s],
             label=f"sample {s}  (2.3/k = {tafel_invR1:.1f} mV/dec)")
-ax.set_xlabel("I / mA")
+ax.set_xlabel("I − I_sc / mA")
 ax.set_ylabel("1/R1 / 1/ohm")
 ax.set_title("1/R1 vs I, fit y = k·x (Tafel slope 2.3/k in legend)")
 ax.grid(True, alpha=0.3)
@@ -208,8 +223,8 @@ print(f"  -> saved {out_png}")
 fig, ax = plt.subplots(figsize=(8, 6))
 for s in samples:
     sub = df[df["Sample"] == s].sort_values("I_mA")
-    sub = sub[sub["I_mA"] > 0]
-    ax.semilogx(sub["I_mA"], sub["E_iR_R0_R2"], "o", ms=4, color=colors[s])
+    sub = sub[sub["I_mA_sc"] > 0]
+    ax.semilogx(sub["I_mA_sc"], sub["E_iR_R0_R2"], "o", ms=4, color=colors[s])
     if s in iv_fit:
         slope, a, r2, i_min, i_max, _n = iv_fit[s]
         xf = np.logspace(np.log10(i_min), np.log10(i_max), 50)
@@ -219,7 +234,7 @@ for s in samples:
                           f"(R²={r2:.4f}, {i_min:.0f}–{i_max:.0f} mA)")
     else:
         ax.plot([], [], color=colors[s], label=f"sample {s}")
-ax.set_xlabel("I / mA (log scale)")
+ax.set_xlabel("I − I_sc / mA (log scale)")
 ax.set_ylabel("Ecell − ∫(R0+R2) dI / V")
 ax.set_title("Tafel fit of R0+R2-corrected IV curves (E vs log I)")
 ax.grid(True, alpha=0.3, which="both")
