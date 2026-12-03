@@ -43,9 +43,11 @@ MIN_WINDOW_PTS = 5                        # min points in an IV Tafel window
 MIN_WINDOW_DECADES = 0.5                  # min log10(I) span of a window
 
 # --- Tafel fit range: set these two numbers to restrict the current window
-# --- used for BOTH Tafel fits (1/R1 and corrected IV). None = whole curve.
-TAFEL_I_MIN_MA = None                     # e.g. 20.0
-TAFEL_I_MAX_MA = None                     # e.g. 600.0
+# --- used for BOTH Tafel fits (1/R1 and corrected IV). If either is set, the
+# --- fit is a single line over exactly that window; if both are None, the
+# --- IV Tafel slope is auto-selected (best-R^2 sliding window).
+TAFEL_I_MIN_MA = -10                     # e.g. 20.0
+TAFEL_I_MAX_MA = 999                     # e.g. 600.0
 
 
 def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):
@@ -73,6 +75,24 @@ def tafel_fit_iv(I_mA: np.ndarray, E: np.ndarray):
             if best is None or r2 > best[2]:
                 best = (b * 1000.0, a, r2, I[start], I[start + w - 1], w)
     return best
+
+
+def tafel_fit_fixed(I_mA: np.ndarray, E: np.ndarray):
+    """Single linear fit E = a + b*log10(I) over ALL given points — used when
+    the Tafel range is set explicitly via TAFEL_I_MIN_MA/TAFEL_I_MAX_MA.
+    Returns (slope_mV_per_dec, intercept_V, r2, I_min, I_max, n_pts) or None."""
+    mask = I_mA > 0
+    I, E = I_mA[mask], E[mask]
+    order = np.argsort(I)
+    I, E = I[order], E[order]
+    if len(I) < 2:
+        return None
+    x = np.log10(I)
+    b, a = np.polyfit(x, E, 1)
+    ss_res = float(np.sum((E - (a + b * x)) ** 2))
+    ss_tot = float(np.sum((E - E.mean()) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+    return (b * 1000.0, a, r2, I[0], I[-1], len(I))
 
 
 def tafel_mask(I_mA: np.ndarray) -> np.ndarray:
@@ -138,11 +158,16 @@ for s in samples:
     x = sub["I_mA_sc"].to_numpy()
     y = (1.0 / sub["R1"]).to_numpy()
     m = tafel_mask(x)
-    print(f"  sample {s}: Tafel range {x[m].min():.1f}..{x[m].max():.1f} mA ({int(m.sum())} pts)")
+    range_set = TAFEL_I_MIN_MA is not None or TAFEL_I_MAX_MA is not None
+    print(f"  sample {s}: Tafel range {x[m].min():.1f}..{x[m].max():.1f} mA "
+          f"({int(m.sum())} pts, {'fixed range' if range_set else 'auto window'})")
     k = float(np.sum(x[m] * y[m]) / np.sum(x[m] * x[m]))
     tafel_invR1 = 2.3 / k
     invR1_fit[s] = (k, tafel_invR1)
-    fit = tafel_fit_iv(x[m], sub["E_iR_R0_R2"].to_numpy()[m])
+    if range_set:
+        fit = tafel_fit_fixed(x[m], sub["E_iR_R0_R2"].to_numpy()[m])
+    else:
+        fit = tafel_fit_iv(x[m], sub["E_iR_R0_R2"].to_numpy()[m])
     if fit is None:
         tafel_iv, r2, i_min, i_max, npts = np.nan, np.nan, np.nan, np.nan, 0
     else:
