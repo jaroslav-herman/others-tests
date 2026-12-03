@@ -46,7 +46,7 @@ MIN_WINDOW_DECADES = 0.5                  # min log10(I) span of a window
 # --- used for BOTH Tafel fits (1/R1 and corrected IV). If either is set, the
 # --- fit is a single line over exactly that window; if both are None, the
 # --- IV Tafel slope is auto-selected (best-R^2 sliding window).
-TAFEL_I_MIN_MA = -10                     # e.g. 20.0
+TAFEL_I_MIN_MA = 10                    # e.g. 20.0
 TAFEL_I_MAX_MA = 999                     # e.g. 600.0
 
 
@@ -169,16 +169,22 @@ for s in samples:
     else:
         fit = tafel_fit_iv(x[m], sub["E_iR_R0_R2"].to_numpy()[m])
     if fit is None:
-        tafel_iv, r2, i_min, i_max, npts = np.nan, np.nan, np.nan, np.nan, 0
+        tafel_iv, r2, i_min, i_max, npts, i_ex = np.nan, np.nan, np.nan, np.nan, 0, np.nan
     else:
-        tafel_iv, _a, r2, i_min, i_max, npts = fit
+        tafel_iv, a, r2, i_min, i_max, npts = fit
         iv_fit[s] = fit
+        # exchange current from the Tafel fit: current at E = 1.18 V,
+        # I = 10^((1.18 - a) / b) with b in V/dec
+        b = tafel_iv / 1000.0
+        i_ex = 10.0 ** ((1.18 - a) / b) if b != 0 else np.nan
     tafel_rows.append({"sample": s, "tafel_from_1R1_mV_per_dec": round(tafel_invR1, 1),
                        "tafel_from_IV_R0R2_mV_per_dec": round(tafel_iv, 1),
                        "IV_R2": round(r2, 5), "IV_I_min_mA": round(i_min, 2),
-                       "IV_I_max_mA": round(i_max, 2), "IV_n_points": npts})
+                       "IV_I_max_mA": round(i_max, 2), "IV_n_points": npts,
+                       "I_at_1.18V_mA": float(i_ex)})
     print(f"  sample {s}: 1/R1 -> 2.3/k = {tafel_invR1:6.1f} mV/dec | "
-          f"IV(R0+R2) -> {tafel_iv:6.1f} mV/dec (R2={r2:.5f})")
+          f"IV(R0+R2) -> {tafel_iv:6.1f} mV/dec (R2={r2:.5f}) | "
+          f"I(1.18 V) = {i_ex:.4g} mA")
 
 tafel = pd.DataFrame(tafel_rows)
 tafel_path = os.path.join(OUT_DIR, "Tafel_slopes_Day9_PEIS_20_sccm_H2.csv")
@@ -278,8 +284,11 @@ for s in samples:
                     color=colors[s],
                     label=f"sample {s}: {slope:.1f} mV/dec "
                           f"(R²={r2:.4f}, {i_min:.0f}–{i_max:.0f} mA)")
+        i_ex = 10.0 ** ((1.18 - a) / (slope / 1000.0))
+        ax.plot([i_ex], [1.18], "*", ms=12, color=colors[s])
     else:
         ax.plot([], [], color=colors[s], label=f"sample {s}")
+ax.axhline(1.18, ls=":", lw=1, color="gray")
 ax.set_xlabel("I − I_sc / mA (log scale)")
 ax.set_ylabel("Ecell − ∫(R0+R2) dI / V")
 ax.set_title("Tafel fit of R0+R2-corrected IV curves (E vs log I)")
