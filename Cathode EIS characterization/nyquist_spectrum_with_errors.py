@@ -35,11 +35,12 @@ DATA_CSV = os.path.join(
 
 TARGET_TIME_S = 20.0   # spectrum to show (s into the OCV gap)
 TIME_TOL_S = 0.05      # tolerance when matching the time column
+SIGMA = 2.0            # half-width of the shaded band, in units of the std columns
 
 OUT_PNG = os.path.join(
     DATASET_DIR,
     "trpeis_at_1_46V_for_45s_and_180s_OCV_400p_10fpd_PEIS_techs_41_100"
-    f"_nyquist_spectrum_t{int(TARGET_TIME_S)}s_with_errors_{INTERP_MODE}.png",
+    f"_nyquist_spectrum_t{int(TARGET_TIME_S)}s_confidence_band_{INTERP_MODE}.png",
 )
 
 # frequencies to annotate on the plot (Hz)
@@ -67,13 +68,27 @@ def main() -> None:
                "err Re(Z)/Ohm", "err -Im(Z)/Ohm", "n_techs"]].to_string(index=False))
 
     fig, ax = plt.subplots(figsize=(8, 7))
-    ax.errorbar(
-        x, y,
-        xerr=xerr, yerr=yerr,
-        fmt="o-", color="tab:blue", ecolor="tab:red",
-        elinewidth=1.2, capsize=3, markersize=5,
-        label=f"mean spectrum ± std (techs 41–100), t = {TARGET_TIME_S:.0f} s",
-    )
+
+    # continuous confidence tube: offset the spectrum along its local normal
+    # by r_i = SIGMA * sqrt(xerr^2 + yerr^2), forward on one side, backward on
+    # the other, so the whole curve is wrapped in one smooth area
+    n = len(x)
+    radius = SIGMA * (xerr**2 + yerr**2) ** 0.5
+    nx = [0.0] * n
+    ny = [0.0] * n
+    for i in range(n):
+        dx = (x[min(i + 1, n - 1)] - x[max(i - 1, 0)])
+        dy = (y[min(i + 1, n - 1)] - y[max(i - 1, 0)])
+        norm = (dx * dx + dy * dy) ** 0.5 or 1.0
+        nx[i] = -dy / norm
+        ny[i] = dx / norm
+    band_x = list(x + radius * nx) + list(x - radius * nx)[::-1]
+    band_y = list(y + radius * ny) + list(y - radius * ny)[::-1]
+    ax.fill(band_x, band_y, color="tab:blue", alpha=0.25, zorder=1,
+            edgecolor="none",
+            label=f"±{SIGMA:g}σ confidence area (techs 41–100)")
+    ax.plot(x, y, "o-", color="tab:blue", markersize=5, zorder=2,
+            label=f"mean spectrum, t = {TARGET_TIME_S:.0f} s")
 
     # annotate selected frequencies
     for f_target in ANNOTATE_FREQS:
@@ -87,9 +102,9 @@ def main() -> None:
     ax.set_xlabel("Re(Z) / Ohm")
     ax.set_ylabel("-Im(Z) / Ohm")
     ax.set_title(
-        "Nyquist spectrum at t = {:.0f} s with confidence intervals\n"
+        "Nyquist spectrum at t = {:.0f} s with continuous ±{:.0f}σ confidence area\n"
         "(trpeis at 1.46 V, 45 s + 180 s OCV, 400 p, 10 fpd, techs 41–100, {} interp)".format(
-            TARGET_TIME_S, INTERP_MODE
+            TARGET_TIME_S, SIGMA, INTERP_MODE
         )
     )
     ax.set_aspect("equal", adjustable="box")
