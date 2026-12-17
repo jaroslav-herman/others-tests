@@ -7,28 +7,33 @@ the next Tech starts.
 
 Inputs (tab-separated exports in --data-dir):
   ...PEIS.txt : time/s, Ewe/V, Ece/V, I/mA, freq/Hz, impedances, Loop, Tech,
-                startTime/s. "Tech" = frequency step (0..7, order of
-                frequency_order_hz in the parameters JSON); "time/s" resets
-                every Loop, so time from the start of a Tech = startTime/s +
-                time/s.
+                startTime/s. "Tech" = frequency step (order of
+                frequency_order_hz in the parameters JSON) and may repeat.
+                Individual cycles are split on the Loop column: a new cycle
+                begins wherever Loop resets to 0 (Loop < previous Loop) or
+                Tech changes. "time/s" resets every Loop, so time from the
+                start of a cycle = startTime/s + time/s.
   ...OCV.txt  : time/s, Ewe/V, Ece/V, Tech, Loop, startTime/s (OCV segments,
-                time/s counts from the start of the segment).
+                time/s counts from the start of the segment). Cycles are
+                split the same way (Loop reset / Tech change).
   ...MFC.txt  : t_event/s, timestamp, setpoint, mass_flow, volumetric_flow,
                 pressure (psi), temperature, gas. Pressure is only logged
                 here. Rows are sorted by "timestamp" (absolute ISO-8601) to
                 build one master timeline; phases are segmented at the
                 20 psi (PEIS->OCV) and 19 psi (OCV->PEIS) crossings.
-                Phase k (chronological) is labeled "Tech k".
+                Phase k (chronological) is labeled "cycle k".
 
 Outputs (written to --out-dir):
-  pressure_peis_vs_tech_start.png   pressure during the PEIS (pressurizing)
+  pressure_peis_vs_cycle_start.png  pressure during the PEIS (pressurizing)
                                     phase vs time from the start of each
-                                    Tech, rainbow color per Tech.
-  pressure_ocv_vs_tech_start.png    pressure during the OCV (decay) phase vs
-                                    time from the start of each Tech.
-  peis_current_vs_tech_start.png    PEIS current vs time from the start of
-                                    each Tech (startTime/s + time/s).
-  ocv_Ewe_vs_time_by_tech.png       OCV Ewe vs time by Tech.
+                                    cycle, rainbow color per cycle.
+  pressure_ocv_vs_cycle_start.png   pressure during the OCV (decay) phase vs
+                                    time from the start of each cycle.
+  peis_current_vs_cycle_start.png   PEIS current vs time from the start of
+                                    each cycle (startTime/s + time/s),
+                                    one rainbow color per cycle.
+  ocv_Ewe_vs_time_by_cycle.png      OCV Ewe vs time from the start of each
+                                    cycle, one rainbow color per cycle.
 
 Usage:
   python plot_pressure_cutoff_467_III.py [--data-dir DIR] [--out-dir DIR]
@@ -69,6 +74,26 @@ def rainbow_colors(n):
     return [cmap(i / max(n - 1, 1)) for i in range(n)]
 
 
+def add_cycle_column(df):
+    """Assign a cycle index: a new cycle begins wherever Loop resets to 0
+    (Loop < previous Loop) or the Tech changes."""
+    cycles = []
+    prev_loop = None
+    prev_tech = None
+    for _, r in df.iterrows():
+        loop = int(r["Loop"])
+        tech = int(r["Tech"])
+        if prev_loop is None or loop < prev_loop or tech != prev_tech:
+            cycles.append(len(cycles))
+        else:
+            cycles.append(cycles[-1])
+        prev_loop = loop
+        prev_tech = tech
+    df = df.copy()
+    df["cycle"] = cycles
+    return df
+
+
 def mfc_phases(mfc):
     """Sort the MFC log by absolute timestamp and split into PEIS/OCV phases
     at the pressure cutoff crossings. Returns a list of dicts with keys
@@ -102,11 +127,11 @@ def plot_pressure_phases(phases, phase_name, fname, title, out_dir):
     colors = rainbow_colors(len(sel))
     fig, ax = plt.subplots(figsize=(10, 6))
     for k, (ph, c) in enumerate(zip(sel, colors)):
-        ax.plot(ph["t"], ph["p"], color=c, lw=1.4, label=f"Tech {k}")
-    ax.set_xlabel("time from start of Tech / s")
+        ax.plot(ph["t"], ph["p"], color=c, lw=1.4, label=f"cycle {k}")
+    ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("pressure / psi")
     ax.set_title(title)
-    ax.legend(title="Tech (chronological)", fontsize=8, ncol=2, loc="best")
+    ax.legend(title="cycle (chronological)", fontsize=8, ncol=2, loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, fname)
     fig.savefig(path, dpi=200)
@@ -115,39 +140,43 @@ def plot_pressure_phases(phases, phase_name, fname, title, out_dir):
 
 
 def plot_peis_current(peis, out_dir):
-    techs = sorted(peis["Tech"].unique())
-    colors = rainbow_colors(len(techs))
+    df = add_cycle_column(peis)
+    cycles = sorted(df["cycle"].unique())
+    colors = rainbow_colors(len(cycles))
     fig, ax = plt.subplots(figsize=(10, 6))
-    for tech, c in zip(techs, colors):
-        sub = peis[peis["Tech"] == tech]
-        t = sub["startTime/s"] + sub["time/s"]  # time from start of this Tech
+    for k, c in zip(cycles, colors):
+        sub = df[df["cycle"] == k]
+        t = sub["startTime/s"] + sub["time/s"]  # time from start of this cycle
+        tech = int(sub["Tech"].iloc[0])
         ax.scatter(t, sub["I/mA"], s=8, color=c,
-                   label=f"Tech {tech} ({sub['freq/Hz'].iloc[0]:.4g} Hz)")
-    ax.set_xlabel("time from start of Tech / s")
+                   label=f"cycle {k} (Tech {tech}, {sub['freq/Hz'].iloc[0]:.4g} Hz)")
+    ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("I / mA")
-    ax.set_title("PEIS current vs time from start of Tech")
-    ax.legend(title="Tech (frequency)", fontsize=8, loc="best")
+    ax.set_title("PEIS current vs time from start of cycle")
+    ax.legend(title="cycle (Tech, frequency)", fontsize=8, loc="best")
     fig.tight_layout()
-    path = os.path.join(out_dir, "peis_current_vs_tech_start.png")
+    path = os.path.join(out_dir, "peis_current_vs_cycle_start.png")
     fig.savefig(path, dpi=200)
     plt.close(fig)
     return path
 
 
 def plot_ocv(ocv, out_dir):
-    techs = sorted(ocv["Tech"].unique())
-    colors = rainbow_colors(len(techs))
+    df = add_cycle_column(ocv)
+    cycles = sorted(df["cycle"].unique())
+    colors = rainbow_colors(len(cycles))
     fig, ax = plt.subplots(figsize=(10, 6))
-    for tech, c in zip(techs, colors):
-        sub = ocv[ocv["Tech"] == tech]
+    for k, c in zip(cycles, colors):
+        sub = df[df["cycle"] == k]
+        tech = int(sub["Tech"].iloc[0])
         ax.plot(sub["time/s"], sub["Ewe/V"], color=c, lw=1.2,
-                label=f"Tech {tech}")
-    ax.set_xlabel("time from start of Tech / s")
+                label=f"cycle {k} (Tech {tech})")
+    ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("Ewe / V")
-    ax.set_title("OCV segment: cathode potential vs time from start of Tech")
-    ax.legend(title="Tech", loc="best")
+    ax.set_title("OCV segment: cathode potential vs time from start of cycle")
+    ax.legend(title="cycle (Tech)", loc="best")
     fig.tight_layout()
-    path = os.path.join(out_dir, "ocv_Ewe_vs_time_by_tech.png")
+    path = os.path.join(out_dir, "ocv_Ewe_vs_time_by_cycle.png")
     fig.savefig(path, dpi=200)
     plt.close(fig)
     return path
@@ -168,11 +197,11 @@ def main():
 
     phases = mfc_phases(mfc)
     outputs = [
-        plot_pressure_phases(phases, "PEIS", "pressure_peis_vs_tech_start.png",
-                             "Pressure during PEIS phase vs time from start of Tech",
+        plot_pressure_phases(phases, "PEIS", "pressure_peis_vs_cycle_start.png",
+                             "Pressure during PEIS phase vs time from start of cycle",
                              args.out_dir),
-        plot_pressure_phases(phases, "OCV", "pressure_ocv_vs_tech_start.png",
-                             "Pressure during OCV phase vs time from start of Tech",
+        plot_pressure_phases(phases, "OCV", "pressure_ocv_vs_cycle_start.png",
+                             "Pressure during OCV phase vs time from start of cycle",
                              args.out_dir),
         plot_peis_current(peis, args.out_dir),
         plot_ocv(ocv, args.out_dir),
