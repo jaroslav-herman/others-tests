@@ -1,30 +1,34 @@
 """
 Plot the pressure-cutoff TRGEIS procedure of the 467_III cathode-etching
-series (New Station VII, "TRGEIS H2 O2" folder): the electrolyzer runs until
-the H2/O2 pressure reaches the cutoff (~20), then sits at OCV until the
-pressure falls back, repeated at different EIS frequencies ("Tech").
+series (New Station VII, "TRGEIS H2 O2" folder): at each EIS frequency
+("Tech") the electrolyzer runs at 1.65 V until the O2 pressure reaches the
+20 psi cutoff, then sits at OCV until the pressure falls below 19 psi, then
+the next Tech starts.
 
-Inputs (tab-separated EC-Lab / station exports in --data-dir):
+Inputs (tab-separated exports in --data-dir):
   ...PEIS.txt : time/s, Ewe/V, Ece/V, I/mA, freq/Hz, impedances, Loop, Tech,
-                startTime/s. "Tech" = frequency step (0..7); "time/s" resets
-                every Loop, "startTime/s" is the loop offset within the Tech.
-  ...OCV.txt  : time/s, Ewe/V, Ece/V, Tech, Loop, startTime/s (OCV segments).
+                startTime/s. "Tech" = frequency step (0..7, order of
+                frequency_order_hz in the parameters JSON); "time/s" resets
+                every Loop, so time from the start of a Tech = startTime/s +
+                time/s.
+  ...OCV.txt  : time/s, Ewe/V, Ece/V, Tech, Loop, startTime/s (OCV segments,
+                time/s counts from the start of the segment).
   ...MFC.txt  : t_event/s, timestamp, setpoint, mass_flow, volumetric_flow,
-                pressure, temperature, gas. "t_event/s" resets per logged
-                segment (block); "timestamp" is absolute ISO-8601 with UTC
-                offset and is used as the master clock. Pressure is only
-                logged here, not in the PEIS/OCV files.
+                pressure (psi), temperature, gas. Pressure is only logged
+                here. Rows are sorted by "timestamp" (absolute ISO-8601) to
+                build one master timeline; phases are segmented at the
+                20 psi (PEIS->OCV) and 19 psi (OCV->PEIS) crossings.
+                Phase k (chronological) is labeled "Tech k".
 
 Outputs (written to --out-dir):
-  pressure_vs_time.png            pressure vs absolute elapsed time; each
-                                  logged segment is split at its pressure
-                                  maximum into the pressurizing (PEIS, solid)
-                                  and OCV (dashed) part, colored by segment
-                                  number with a rainbow colormap.
-  peis_current_vs_time_by_tech.png  PEIS current vs time, one rainbow color
-                                  per Tech (ordered Tech 0..N on a cumulative
-                                  time axis).
-  ocv_Ewe_vs_time_by_tech.png     OCV Ewe vs time, one rainbow color per Tech.
+  pressure_peis_vs_tech_start.png   pressure during the PEIS (pressurizing)
+                                    phase vs time from the start of each
+                                    Tech, rainbow color per Tech.
+  pressure_ocv_vs_tech_start.png    pressure during the OCV (decay) phase vs
+                                    time from the start of each Tech.
+  peis_current_vs_tech_start.png    PEIS current vs time from the start of
+                                    each Tech (startTime/s + time/s).
+  ocv_Ewe_vs_time_by_tech.png       OCV Ewe vs time by Tech.
 
 Usage:
   python plot_pressure_cutoff_467_III.py [--data-dir DIR] [--out-dir DIR]
@@ -34,7 +38,6 @@ folder of the 20261217_024522 run, out-dir = "TRPEIS paper\\pressure-cut-off".
 """
 
 import argparse
-import glob
 import os
 from datetime import datetime
 
@@ -53,6 +56,8 @@ DEFAULT_STEM = "tr_peis_pressure_cutoff_A_s_20261217_024522"
 DEFAULT_OUT_DIR = (
     r"C:\Users\Herman\OneDrive - Univerzita Karlova\TRPEIS paper\pressure-cut-off"
 )
+P_HIGH = 20.0  # psi, PEIS -> OCV cutoff
+P_LOW = 19.0   # psi, OCV -> PEIS release
 
 
 def read_tsv(path):
@@ -64,51 +69,46 @@ def rainbow_colors(n):
     return [cmap(i / max(n - 1, 1)) for i in range(n)]
 
 
-def split_blocks(df, tcol="t_event/s"):
-    """Split the MFC log into segments where t_event/s resets (decreases)."""
-    t = df[tcol].to_numpy()
-    starts = np.concatenate(([0], np.nonzero(np.diff(t) < 0)[0] + 1))
-    return [df.iloc[a:b] for a, b in zip(starts, list(starts[1:]) + [len(df)])]
+def mfc_phases(mfc):
+    """Sort the MFC log by absolute timestamp and split into PEIS/OCV phases
+    at the pressure cutoff crossings. Returns a list of dicts with keys
+    phase ('PEIS'/'OCV'), t (s since phase start), p (psi)."""
+    df = mfc.copy()
+    df["abs"] = df["timestamp"].map(lambda s: datetime.fromisoformat(s).timestamp())
+    df = df.sort_values("abs").reset_index(drop=True)
+    phases = []
+    cur = None
+    for _, r in df.iterrows():
+        if cur is None:
+            cur = {"phase": "OCV" if r["pressure"] >= P_HIGH else "PEIS",
+                   "t0": r["abs"], "rows": []}
+            phases.append(cur)
+        cur["rows"].append((r["abs"] - cur["t0"], r["pressure"]))
+        if cur["phase"] == "PEIS" and r["pressure"] >= P_HIGH:
+            cur = {"phase": "OCV", "t0": r["abs"], "rows": []}
+            phases.append(cur)
+            cur["rows"].append((0.0, r["pressure"]))
+        elif cur["phase"] == "OCV" and r["pressure"] <= P_LOW:
+            cur = {"phase": "PEIS", "t0": r["abs"], "rows": []}
+            phases.append(cur)
+            cur["rows"].append((0.0, r["pressure"]))
+    return [{"phase": p["phase"],
+             "t": np.array([x for x, _ in p["rows"]]),
+             "p": np.array([y for _, y in p["rows"]])} for p in phases]
 
 
-def parse_timestamp(s):
-    return datetime.fromisoformat(s)
-
-
-def plot_pressure(mfc, out_dir):
-    blocks = split_blocks(mfc)
-    t0 = parse_timestamp(mfc["timestamp"].iloc[0])
-    colors = rainbow_colors(len(blocks))
-    fig, ax = plt.subplots(figsize=(11, 6))
-    for k, blk in enumerate(blocks):
-        ts = blk["timestamp"].map(parse_timestamp)
-        elapsed = (ts - t0).map(lambda d: d.total_seconds()).to_numpy()
-        p = blk["pressure"].to_numpy()
-        imax = int(np.argmax(p))
-        # pressurizing part (up to pressure maximum) = PEIS/running phase
-        ax.plot(elapsed[: imax + 1], p[: imax + 1], color=colors[k], lw=1.6,
-                label=f"segment {k} (PEIS)" if k == 0 else None)
-        # decaying part = OCV phase
-        ax.plot(elapsed[imax:], p[imax:], color=colors[k], lw=1.6, ls="--",
-                label=f"segment {k} (OCV)" if k == 0 else None)
-    # legend proxies for line style
-    from matplotlib.lines import Line2D
-    handles = [
-        Line2D([0], [0], color="gray", lw=1.6, label="pressurizing (PEIS)"),
-        Line2D([0], [0], color="gray", lw=1.6, ls="--", label="OCV decay"),
-    ]
-    sm = plt.cm.ScalarMappable(cmap="rainbow",
-                               norm=plt.Normalize(0, len(blocks) - 1))
-    sm.set_array([])
-    cbar = fig.colorbar(sm, ax=ax, pad=0.02)
-    cbar.set_label("logged segment # (chronological)")
-    ax.legend(handles=handles, loc="lower right")
-    ax.set_xlabel("time since first logged sample / s")
-    ax.set_ylabel("pressure / bar")
-    ax.set_title("Pressure cutoff cycles (O2 side, MFC log)\n"
-                 "solid = pressurizing/PEIS, dashed = OCV")
+def plot_pressure_phases(phases, phase_name, fname, title, out_dir):
+    sel = [p for p in phases if p["phase"] == phase_name]
+    colors = rainbow_colors(len(sel))
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for k, (ph, c) in enumerate(zip(sel, colors)):
+        ax.plot(ph["t"], ph["p"], color=c, lw=1.4, label=f"Tech {k}")
+    ax.set_xlabel("time from start of Tech / s")
+    ax.set_ylabel("pressure / psi")
+    ax.set_title(title)
+    ax.legend(title="Tech (chronological)", fontsize=8, ncol=2, loc="best")
     fig.tight_layout()
-    path = os.path.join(out_dir, "pressure_vs_time.png")
+    path = os.path.join(out_dir, fname)
     fig.savefig(path, dpi=200)
     plt.close(fig)
     return path
@@ -117,26 +117,18 @@ def plot_pressure(mfc, out_dir):
 def plot_peis_current(peis, out_dir):
     techs = sorted(peis["Tech"].unique())
     colors = rainbow_colors(len(techs))
-    # cumulative time axis ordered by Tech number
-    offsets = {}
-    offset = 0.0
-    for tech in techs:
-        sub = peis[peis["Tech"] == tech]
-        t = sub["startTime/s"] + sub["time/s"]
-        offsets[tech] = (offset, t.max())
-        offset += t.max() + 1.0
-    fig, ax = plt.subplots(figsize=(11, 6))
+    fig, ax = plt.subplots(figsize=(10, 6))
     for tech, c in zip(techs, colors):
         sub = peis[peis["Tech"] == tech]
-        t = offsets[tech][0] + sub["startTime/s"] + sub["time/s"]
+        t = sub["startTime/s"] + sub["time/s"]  # time from start of this Tech
         ax.scatter(t, sub["I/mA"], s=8, color=c,
                    label=f"Tech {tech} ({sub['freq/Hz'].iloc[0]:.4g} Hz)")
-    ax.set_xlabel("time / s (cumulative, ordered by Tech)")
+    ax.set_xlabel("time from start of Tech / s")
     ax.set_ylabel("I / mA")
-    ax.set_title("PEIS current vs time by Tech")
+    ax.set_title("PEIS current vs time from start of Tech")
     ax.legend(title="Tech (frequency)", fontsize=8, loc="best")
     fig.tight_layout()
-    path = os.path.join(out_dir, "peis_current_vs_time_by_tech.png")
+    path = os.path.join(out_dir, "peis_current_vs_tech_start.png")
     fig.savefig(path, dpi=200)
     plt.close(fig)
     return path
@@ -145,14 +137,14 @@ def plot_peis_current(peis, out_dir):
 def plot_ocv(ocv, out_dir):
     techs = sorted(ocv["Tech"].unique())
     colors = rainbow_colors(len(techs))
-    fig, ax = plt.subplots(figsize=(11, 6))
+    fig, ax = plt.subplots(figsize=(10, 6))
     for tech, c in zip(techs, colors):
         sub = ocv[ocv["Tech"] == tech]
         ax.plot(sub["time/s"], sub["Ewe/V"], color=c, lw=1.2,
                 label=f"Tech {tech}")
-    ax.set_xlabel("time / s (within Tech segment)")
+    ax.set_xlabel("time from start of Tech / s")
     ax.set_ylabel("Ewe / V")
-    ax.set_title("OCV segment: cathode potential vs time by Tech")
+    ax.set_title("OCV segment: cathode potential vs time from start of Tech")
     ax.legend(title="Tech", loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, "ocv_Ewe_vs_time_by_tech.png")
@@ -174,8 +166,14 @@ def main():
     ocv = read_tsv(os.path.join(args.data_dir, args.stem + "OCV.txt"))
     mfc = read_tsv(os.path.join(args.data_dir, args.stem + "MFC.txt"))
 
+    phases = mfc_phases(mfc)
     outputs = [
-        plot_pressure(mfc, args.out_dir),
+        plot_pressure_phases(phases, "PEIS", "pressure_peis_vs_tech_start.png",
+                             "Pressure during PEIS phase vs time from start of Tech",
+                             args.out_dir),
+        plot_pressure_phases(phases, "OCV", "pressure_ocv_vs_tech_start.png",
+                             "Pressure during OCV phase vs time from start of Tech",
+                             args.out_dir),
         plot_peis_current(peis, args.out_dir),
         plot_ocv(ocv, args.out_dir),
     ]
