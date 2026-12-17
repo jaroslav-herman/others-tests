@@ -32,6 +32,11 @@ Outputs (written to --out-dir):
   peis_current_vs_cycle_start.png   PEIS current vs time from the start of
                                     each cycle (startTime/s + time/s),
                                     one rainbow color per cycle.
+  peis_current_vs_pressure.png      PEIS current vs pressure, one rainbow
+                                    color per cycle. Pressure (MFC log) is
+                                    linearly interpolated onto each cycle's
+                                    time points; cycle k is matched to the
+                                    k-th PEIS pressure phase (chronological).
   ocv_Ewe_vs_time_by_cycle.png      OCV Ewe vs time from the start of each
                                     cycle, one rainbow color per cycle.
 
@@ -148,7 +153,7 @@ def plot_peis_current(peis, out_dir):
         sub = df[df["cycle"] == k]
         t = sub["startTime/s"] + sub["time/s"]  # time from start of this cycle
         tech = int(sub["Tech"].iloc[0])
-        ax.scatter(t, sub["I/mA"], s=8, color=c,
+        ax.plot(t, sub["I/mA"], color=c,
                    label=f"cycle {k} (Tech {tech}, {sub['freq/Hz'].iloc[0]:.4g} Hz)")
     ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("I / mA")
@@ -156,6 +161,37 @@ def plot_peis_current(peis, out_dir):
     ax.legend(title="cycle (Tech, frequency)", fontsize=8, loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, "peis_current_vs_cycle_start.png")
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+    return path
+
+
+def plot_peis_current_vs_pressure(peis, phases, out_dir):
+    """PEIS current vs pressure. Each PEIS cycle (split on Loop reset) is
+    matched to the chronologically k-th PEIS pressure phase from the MFC
+    log; pressure is linearly interpolated onto the cycle's time points
+    (startTime/s + time/s)."""
+    df = add_cycle_column(peis)
+    peis_phases = [p for p in phases if p["phase"] == "PEIS"]
+    cycles = sorted(df["cycle"].unique())
+    colors = rainbow_colors(len(cycles))
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for k, c in zip(cycles, colors):
+        sub = df[df["cycle"] == k]
+        if k >= len(peis_phases):
+            continue
+        ph = peis_phases[k]
+        t = sub["startTime/s"] + sub["time/s"]
+        p = np.interp(t, ph["t"], ph["p"])
+        tech = int(sub["Tech"].iloc[0])
+        ax.scatter(p, sub["I/mA"], s=8, color=c,
+                   label=f"cycle {k} (Tech {tech}, {sub['freq/Hz'].iloc[0]:.4g} Hz)")
+    ax.set_xlabel("pressure / psi")
+    ax.set_ylabel("I / mA")
+    ax.set_title("PEIS current vs pressure (per cycle)")
+    ax.legend(title="cycle (Tech, frequency)", fontsize=8, loc="best")
+    fig.tight_layout()
+    path = os.path.join(out_dir, "peis_current_vs_pressure.png")
     fig.savefig(path, dpi=200)
     plt.close(fig)
     return path
@@ -204,6 +240,7 @@ def main():
                              "Pressure during OCV phase vs time from start of cycle",
                              args.out_dir),
         plot_peis_current(peis, args.out_dir),
+        plot_peis_current_vs_pressure(peis, phases, args.out_dir),
         plot_ocv(ocv, args.out_dir),
     ]
     for o in outputs:
