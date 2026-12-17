@@ -21,7 +21,9 @@ Inputs (tab-separated exports in --data-dir):
                 here. Rows are sorted by "timestamp" (absolute ISO-8601) to
                 build one master timeline; phases are segmented at the
                 20 psi (PEIS->OCV) and 19 psi (OCV->PEIS) crossings.
-                Phase k (chronological) is labeled "cycle k".
+                Phase k (chronological) is labeled "cycle k"; the pressure
+                log defines all cutoff cycles (11 PEIS + 10 OCV phases),
+                while the PEIS/OCV files contain spectra for fewer cycles.
 
 Outputs (written to --out-dir):
   pressure_peis_vs_cycle_start.png  pressure during the PEIS (pressurizing)
@@ -135,7 +137,7 @@ def plot_pressure_phases(phases, phase_name, fname, title, out_dir):
         ax.plot(ph["t"], ph["p"], color=c, lw=1.4, label=f"cycle {k}")
     ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("pressure / psi")
-    ax.set_title(title)
+    ax.set_title(f"{title}\n({len(sel)} cycles)")
     ax.legend(title="cycle (chronological)", fontsize=8, ncol=2, loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, fname)
@@ -157,7 +159,7 @@ def plot_peis_current(peis, out_dir):
                    label=f"cycle {k} (Tech {tech}, {sub['freq/Hz'].iloc[0]:.4g} Hz)")
     ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("I / mA")
-    ax.set_title("PEIS current vs time from start of cycle")
+    ax.set_title(f"PEIS current vs time from start of cycle\n({len(cycles)} cycles in PEIS file)")
     ax.legend(title="cycle (Tech, frequency)", fontsize=8, loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, "peis_current_vs_cycle_start.png")
@@ -188,7 +190,7 @@ def plot_peis_current_vs_pressure(peis, phases, out_dir):
                    label=f"cycle {k} (Tech {tech}, {sub['freq/Hz'].iloc[0]:.4g} Hz)")
     ax.set_xlabel("pressure / psi")
     ax.set_ylabel("I / mA")
-    ax.set_title("PEIS current vs pressure (per cycle)")
+    ax.set_title(f"PEIS current vs pressure (per cycle, {len(cycles)} cycles)")
     ax.legend(title="cycle (Tech, frequency)", fontsize=8, loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, "peis_current_vs_pressure.png")
@@ -209,7 +211,7 @@ def plot_ocv(ocv, out_dir):
                 label=f"cycle {k} (Tech {tech})")
     ax.set_xlabel("time from start of cycle / s")
     ax.set_ylabel("Ewe / V")
-    ax.set_title("OCV segment: cathode potential vs time from start of cycle")
+    ax.set_title(f"OCV segment: cathode potential vs time from start of cycle\n({len(cycles)} cycles in OCV file)")
     ax.legend(title="cycle (Tech)", loc="best")
     fig.tight_layout()
     path = os.path.join(out_dir, "ocv_Ewe_vs_time_by_cycle.png")
